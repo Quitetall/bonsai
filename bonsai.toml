@@ -9,6 +9,8 @@ skip = [
     ".venv",
     "_dist",
     "graphify-out",
+    # Compatibility-harness fixtures are deliberately minimal sample code.
+    "fixtures",
 ]
 
 [[node]]
