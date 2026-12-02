@@ -10,11 +10,19 @@ use std::sync::Once;
 
 static INIT: Once = Once::new();
 
+/// Where fixture repositories and their shared build directory live: `BONSAI_TEST_SCRATCH`,
+/// else a directory under the system temp dir.
+pub fn scratch() -> PathBuf {
+    std::env::var_os("BONSAI_TEST_SCRATCH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("bonsai-refactor-tests"))
+}
+
 /// Shares one cargo target directory between every fixture so each does not recompile std shims.
 pub fn init() {
     INIT.call_once(|| {
         if std::env::var_os("CARGO_TARGET_DIR").is_none() {
-            std::env::set_var("CARGO_TARGET_DIR", "/mnt/4tb/tmp/bonsai-m7-fixture-target");
+            std::env::set_var("CARGO_TARGET_DIR", scratch().join("fixture-target"));
         }
         // The fixtures must build with whatever flags the outer build exports, but their own
         // warnings are not under test.
@@ -54,7 +62,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 impl Repo {
     pub fn new(files: &[(&str, &str)]) -> Repo {
         init();
-        let base = PathBuf::from("/mnt/4tb/tmp/bonsai-m7-scratch");
+        let base = scratch();
         std::fs::create_dir_all(&base).unwrap();
         let dir = tempfile::Builder::new()
             .prefix("repo-")
