@@ -24,6 +24,10 @@ pub struct Args {
     /// Judge only files changed since this ref (repository-wide rules always run).
     #[arg(long)]
     since: Option<String>,
+    /// Text format only: print nothing on a pass and only the violations on a failure. For
+    /// hooks whose output an agent reads, so a clean commit costs nothing to read.
+    #[arg(long)]
+    quiet: bool,
 }
 
 /// Runs the gate; exit 1 when an error finding remains.
@@ -41,6 +45,7 @@ pub fn run(args: &Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
     match args.format {
         Format::Json => println!("{}", report.to_json()),
         Format::Sarif => println!("{}", report.to_sarif(bonsai_arch_rules::REGISTRY)),
+        Format::Text if args.quiet => print_errors(&analysis),
         Format::Text => print_text(&model, &analysis),
     }
     Ok(if failed {
@@ -78,9 +83,22 @@ fn print_text(model: &RepoModel, analysis: &bonsai_arch_engine::Analysis) {
             model.files.len()
         );
     } else {
-        eprintln!("Error: bonsai check: {} violation(s)", errors.len());
-        for f in errors {
-            eprintln!("  ✗ [{}] {} — {}", f.rule.id, f.location.file, f.message);
-        }
+        print_errors(analysis);
+    }
+}
+
+/// Prints the error findings to stderr, and nothing when there are none.
+fn print_errors(analysis: &bonsai_arch_engine::Analysis) {
+    let errors: Vec<_> = analysis
+        .findings
+        .iter()
+        .filter(|f| f.severity == bonsai_arch_core::Severity::Error)
+        .collect();
+    if errors.is_empty() {
+        return;
+    }
+    eprintln!("Error: bonsai check: {} violation(s)", errors.len());
+    for f in errors {
+        eprintln!("  ✗ [{}] {} — {}", f.rule.id, f.location.file, f.message);
     }
 }

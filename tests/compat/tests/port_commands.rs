@@ -241,9 +241,17 @@ fn hook_installs_into_an_empty_hooks_dir_like_legacy() {
     assert_eq!(old.code, Some(0));
     assert_eq!(new.code, Some(0));
     let text = std::fs::read_to_string(hook_path(&b)).unwrap();
-    assert_eq!(text, std::fs::read_to_string(hook_path(&a)).unwrap());
+    // 1.0 adds `--quiet` so a clean commit prints nothing; otherwise the hook is legacy's.
+    let legacy_text = std::fs::read_to_string(hook_path(&a)).unwrap();
+    assert_eq!(
+        text,
+        legacy_text.replace("check --staged --root", "check --staged --quiet --root")
+    );
+    assert_ne!(text, legacy_text);
     assert!(text.starts_with("#!/bin/sh\n"));
-    assert!(text.contains("bonsai check --staged --root \"$(git rev-parse --show-toplevel)\""));
+    assert!(
+        text.contains("bonsai check --staged --quiet --root \"$(git rev-parse --show-toplevel)\"")
+    );
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
         std::fs::metadata(hook_path(&b))
@@ -257,6 +265,21 @@ fn hook_installs_into_an_empty_hooks_dir_like_legacy() {
     let again = next(&b, &["hook", "install"]);
     assert!(again.stdout.contains("already installed"));
     assert_eq!(std::fs::read_to_string(hook_path(&b)).unwrap(), text);
+}
+
+#[test]
+fn a_hook_legacy_installed_is_recognised_and_removed() {
+    let original = "#!/bin/sh\necho mine\n";
+    let repo = Repo::new();
+    repo.write(".git/hooks/pre-commit", original);
+    legacy(&repo, &["hook", "install"]);
+    let status = next(&repo, &["hook", "status"]);
+    assert!(
+        status.stdout.starts_with("bonsai hook: INSTALLED at"),
+        "{status:?}"
+    );
+    next(&repo, &["hook", "uninstall"]);
+    assert_eq!(std::fs::read_to_string(hook_path(&repo)).unwrap(), original);
 }
 
 #[test]
@@ -276,7 +299,12 @@ fn hook_composes_into_an_existing_hook_and_uninstall_restores_it() {
             "{new:?}"
         );
         let composed = std::fs::read_to_string(hook_path(&b)).unwrap();
-        assert_eq!(composed, std::fs::read_to_string(hook_path(&a)).unwrap());
+        assert_eq!(
+            composed,
+            std::fs::read_to_string(hook_path(&a))
+                .unwrap()
+                .replace("check --staged --root", "check --staged --quiet --root")
+        );
         assert!(composed.starts_with(original.trim_end_matches('\n')));
         let status = next(&b, &["hook", "status"]);
         assert!(

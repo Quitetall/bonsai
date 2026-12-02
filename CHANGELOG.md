@@ -5,6 +5,15 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+### Added
+- `bonsai check --quiet`: prints nothing on a pass and only the violations on a failure;
+  exit codes unchanged.
+- `ROADMAP.md` (1.0 to 1.5) and `docs/AGENTS.md`, the setup for gating coding agents.
+
+### Changed
+- `bonsai hook install` writes `bonsai check --staged --quiet`, so a clean commit prints
+  nothing. A hook installed by an earlier version is still recognised and removed.
+
 ## [0.3.0] — 2026-12-02
 
 The last release of the pre-1.0 implementation, now kept in `legacy/` while the 1.0 crates

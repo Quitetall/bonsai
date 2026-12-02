@@ -38,7 +38,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// Bonsai is not blocked; CI covers them.
 fn block() -> String {
     format!(
-        "\n{HOOK_MARK}\n# Blocks a commit that regresses structure, leanness, or a level contract.\n# --staged scopes file-level findings to the addition; repo-wide gates still apply.\nif command -v bonsai >/dev/null 2>&1; then\n    bonsai check --staged --root \"$(git rev-parse --show-toplevel)\" || exit 1\nfi\n"
+        "\n{HOOK_MARK}\n# Blocks a commit that regresses structure, leanness, or a level contract.\n# --staged scopes file-level findings to the addition; repo-wide gates still apply.\nif command -v bonsai >/dev/null 2>&1; then\n    bonsai check --staged --quiet --root \"$(git rev-parse --show-toplevel)\" || exit 1\nfi\n"
     )
 }
 
