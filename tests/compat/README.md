@@ -35,3 +35,7 @@ rule registry lands (M4).
 
 `fixtures/layered` is a two-module crate whose `core` calls up into `app`, with a committed
 `index.scip` from `rust-analyzer scip .`. Regenerate the index after editing its sources.
+
+`tests/port_commands.rs` always compares the legacy binary (`BONSAI_LEGACY_BIN`, default the
+workspace `bonsai`) with the 1.0 CLI (`BONSAI_NEXT_BIN`, default `bonsai-next`); `BONSAI_BIN` does
+not affect it.

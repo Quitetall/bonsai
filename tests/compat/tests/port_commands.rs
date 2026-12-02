@@ -4,7 +4,7 @@
 //! must print the same thing and exit the same way. The 1.0 CLI reports "Bonsai could not
 //! run" as exit 2 where legacy exited 1; those cases compare the failure, not the code.
 
-use bonsai_compat::{bonsai_bin, next_bin, Repo, Run};
+use bonsai_compat::{legacy_bin, next_bin, Repo, Run};
 
 /// Two copies of one repository: the legacy binary runs in the first, `bonsai-next` in the
 /// second.
@@ -16,7 +16,7 @@ fn pair(setup: impl Fn(&Repo)) -> (Repo, Repo) {
 }
 
 fn legacy(repo: &Repo, args: &[&str]) -> Run {
-    repo.run_bin(&bonsai_bin(), args)
+    repo.run_bin(&legacy_bin(), args)
 }
 
 fn next(repo: &Repo, args: &[&str]) -> Run {

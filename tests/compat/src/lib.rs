@@ -43,6 +43,17 @@ pub fn next_bin() -> PathBuf {
     sibling_bin("bonsai-next")
 }
 
+/// The legacy `bonsai` binary, for tests that compare legacy with the 1.0 CLI:
+/// `BONSAI_LEGACY_BIN`, else the workspace's `bonsai`. Unlike [`bonsai_bin`], `BONSAI_BIN`
+/// does not redirect it, so the harness can judge `bonsai-next` while these tests still
+/// compare against legacy.
+pub fn legacy_bin() -> PathBuf {
+    if let Some(path) = std::env::var_os("BONSAI_LEGACY_BIN") {
+        return PathBuf::from(path);
+    }
+    sibling_bin("bonsai")
+}
+
 /// The workspace binary `name` for the profile this test was built with.
 fn sibling_bin(name: &str) -> PathBuf {
     // The test executable lives in <dir>/<profile>/deps/. With a cargo `build-dir`, <dir> is
