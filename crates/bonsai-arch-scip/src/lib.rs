@@ -8,7 +8,7 @@
 
 mod graph;
 
-pub use graph::{Misplacement, SemanticIndex, Symbol};
+pub use graph::{cycles, misplacements, Misplacement, SemanticIndex, Symbol};
 
 use std::path::{Path, PathBuf};
 

@@ -14,6 +14,7 @@ pub use scan::Scan;
 pub use tree::{Kind, Node, NodeId, Tree};
 
 use bonsai_arch_config::{Config, ConfigFile, CONFIG_FILE};
+use bonsai_arch_lang::python::PythonProject;
 use bonsai_arch_lang::rust::RustProject;
 use bonsai_arch_lang::walk;
 use bonsai_arch_scip::SemanticIndex;
@@ -31,8 +32,18 @@ pub struct RepoModel {
     pub files: Vec<String>,
     /// Parsed on first use: only some rules need syntax.
     rust: OnceLock<RustProject>,
+    /// Parsed on first use, like `rust`.
+    python: OnceLock<PythonProject>,
     /// Facts from the repository's SCIP indexes, when it has any.
     pub semantic: Option<Semantic>,
+}
+
+/// File → files it depends on, from every available source.
+#[derive(Debug, Clone, Default)]
+pub struct DependencyGraph {
+    pub edges: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// Where the edges came from (`scip`, `python-imports`).
+    pub sources: Vec<&'static str>,
 }
 
 /// The SCIP view of the repository and where it came from.
@@ -61,6 +72,37 @@ impl std::fmt::Display for LoadError {
 impl std::error::Error for LoadError {}
 
 impl RepoModel {
+    /// The Python view of the repository, parsed on first call.
+    pub fn python(&self) -> &PythonProject {
+        self.python
+            .get_or_init(|| PythonProject::load(&self.root, &self.files))
+    }
+
+    /// The file dependency graph the conformance rules judge: SCIP's file graph (every
+    /// indexed language) united with Python's import graph from syntax. `None` when neither
+    /// exists, so a rule can say it was not measured instead of passing.
+    pub fn dependency_graph(&self) -> Option<DependencyGraph> {
+        let mut graph = DependencyGraph::default();
+        if let Some(semantic) = &self.semantic {
+            graph.sources.push("scip");
+            for (from, tos) in &semantic.index.file_deps {
+                graph
+                    .edges
+                    .entry(from.clone())
+                    .or_default()
+                    .extend(tos.iter().cloned());
+            }
+        }
+        if self.files.iter().any(|f| f.ends_with(".py")) {
+            graph.sources.push("python-imports");
+            for (from, tos) in &self.python().imports.graph {
+                let tos = tos.iter().filter(|t| *t != from).cloned();
+                graph.edges.entry(from.clone()).or_default().extend(tos);
+            }
+        }
+        (!graph.sources.is_empty()).then_some(graph)
+    }
+
     /// The Rust view of the repository, parsed on first call.
     pub fn rust(&self) -> &RustProject {
         self.rust
@@ -108,6 +150,7 @@ impl RepoModel {
             configured,
             files,
             rust: OnceLock::new(),
+            python: OnceLock::new(),
             semantic,
         })
     }

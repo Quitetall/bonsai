@@ -1,20 +1,95 @@
-//! `[[contract]]` rules: a level's members implement its anchor trait (`contract-anchor`),
-//! never reach for forbidden text (`contract-forbid`), and its sealed seam keeps existing
+//! `[[contract]]` rules: a level's members implement its anchor (`contract-anchor`), never
+//! reach for forbidden text (`contract-forbid`), and its sealed seam keeps existing
 //! (`contract-seal`, with `abstraction-premature` when the seal has under two implementers).
 //!
-//! Trait implementations and type definitions come from syntax items, so `impl CodecExt`
-//! no longer counts as `impl Codec`, and a commented-out `trait Codec` no longer keeps a seal.
-//! `when_defines` and `forbid` stay plain text matches, as configured.
+//! Members are the Rust and Python files under the contract's path. Implementations and type
+//! definitions come from syntax items: in Rust `impl Anchor for T`, in Python a class with
+//! `Anchor` among its bases. So `impl CodecExt` no longer counts as `impl Codec`, and a
+//! commented-out `trait Codec` no longer keeps a seal. `when_defines` and `forbid` stay plain
+//! text matches, as configured.
 
 use crate::registry::{ABSTRACTION_PREMATURE, CONTRACT_ANCHOR, CONTRACT_FORBID, CONTRACT_SEAL};
 use bonsai_arch_config::Contract;
 use bonsai_arch_core::{Finding, Location};
-use bonsai_arch_lang::rust::RustFile;
-use bonsai_arch_lang::{Item, ItemKind};
+use bonsai_arch_lang::ItemKind;
 use bonsai_arch_model::RepoModel;
+
+/// What the contract rules need from one source file, whatever its language.
+struct Source<'a> {
+    path: &'a str,
+    text: &'a str,
+    /// Types (Rust structs and enums, Python classes) defined in the file.
+    types: Vec<&'a str>,
+    /// (anchor, implementing type) pairs: `impl A for T`, or `class T(A)`.
+    implements: Vec<(&'a str, &'a str)>,
+    /// Seal candidates defined here: Rust traits/structs/enums/aliases, Python classes.
+    defines: Vec<&'a str>,
+    /// Defined abstractions that implementations can target: Rust traits, Python classes.
+    abstractions: Vec<&'a str>,
+}
+
+fn sources(model: &RepoModel) -> Vec<Source<'_>> {
+    let mut out = Vec::new();
+    for f in model.rust().files.values() {
+        let items = &f.parsed.items;
+        out.push(Source {
+            path: &f.path,
+            text: &f.text,
+            types: items
+                .iter()
+                .filter(|i| matches!(i.kind, ItemKind::Struct | ItemKind::Enum))
+                .map(|i| i.name.as_str())
+                .collect(),
+            implements: items
+                .iter()
+                .filter(|i| i.kind == ItemKind::Impl)
+                .filter_map(|i| Some((base_name(i.trait_name.as_deref()?), base_name(&i.name))))
+                .collect(),
+            defines: items
+                .iter()
+                .filter(|i| {
+                    matches!(
+                        i.kind,
+                        ItemKind::Trait | ItemKind::Struct | ItemKind::Enum | ItemKind::TypeAlias
+                    )
+                })
+                .map(|i| i.name.as_str())
+                .collect(),
+            abstractions: items
+                .iter()
+                .filter(|i| i.kind == ItemKind::Trait)
+                .map(|i| i.name.as_str())
+                .collect(),
+        });
+    }
+    for f in model.python().files.values() {
+        let classes: Vec<_> = f
+            .parsed
+            .items
+            .iter()
+            .filter(|i| i.kind == ItemKind::Class)
+            .collect();
+        out.push(Source {
+            path: &f.path,
+            text: &f.text,
+            types: classes.iter().map(|c| c.name.as_str()).collect(),
+            implements: classes
+                .iter()
+                .flat_map(|c| c.bases.iter().map(move |b| (base_name(b), c.name.as_str())))
+                .collect(),
+            defines: classes.iter().map(|c| c.name.as_str()).collect(),
+            abstractions: classes.iter().map(|c| c.name.as_str()).collect(),
+        });
+    }
+    out
+}
 
 /// Findings for every contract in the model's configuration.
 pub fn evaluate(model: &RepoModel) -> Vec<Finding> {
+    if model.config.contracts.is_empty() {
+        return Vec::new();
+    }
+    let all = sources(model);
     let mut out = Vec::new();
     for contract in &model.config.contracts {
         let level = if contract.level.is_empty() {
@@ -22,17 +97,15 @@ pub fn evaluate(model: &RepoModel) -> Vec<Finding> {
         } else {
             contract.level.as_str()
         };
-        let members: Vec<&RustFile> = model
-            .rust()
-            .files
-            .values()
-            .filter(|f| under(&f.path, &contract.path))
+        let members: Vec<&Source> = all
+            .iter()
+            .filter(|s| under(s.path, &contract.path))
             .collect();
         for file in &members {
             anchor(contract, level, file, &members, &mut out);
             forbidden(contract, level, file, &mut out);
         }
-        sealed(contract, level, model, &mut out);
+        sealed(contract, level, &all, &mut out);
     }
     out
 }
@@ -44,48 +117,32 @@ fn under(file: &str, dir: &str) -> bool {
 }
 
 /// The last path segment of a type or trait reference, without generic arguments:
-/// `crate::codec::Codec<T>` is `Codec`.
+/// `crate::codec::Codec<T>` and `codecs.base.Codec[T]` are both `Codec`.
 fn base_name(text: &str) -> &str {
-    let no_generics = text.split('<').next().unwrap_or(text).trim();
+    let no_generics = text.split(['<', '[', '(']).next().unwrap_or(text).trim();
     no_generics
         .rsplit("::")
         .next()
+        .and_then(|s| s.rsplit('.').next())
         .unwrap_or(no_generics)
         .trim()
 }
 
-fn impls_of<'a>(file: &'a RustFile, trait_name: &'a str) -> impl Iterator<Item = &'a Item> + 'a {
-    file.parsed.items.iter().filter(move |i| {
-        i.kind == ItemKind::Impl && i.trait_name.as_deref().map(base_name) == Some(trait_name)
-    })
-}
-
-fn anchor(
-    c: &Contract,
-    level: &str,
-    file: &RustFile,
-    members: &[&RustFile],
-    out: &mut Vec<Finding>,
-) {
+fn anchor(c: &Contract, level: &str, file: &Source, members: &[&Source], out: &mut Vec<Finding>) {
     let Some(tr) = &c.must_impl else { return };
     let triggered = c
         .when_defines
         .as_ref()
         .is_none_or(|marker| file.text.contains(marker.as_str()));
-    if !triggered || impls_of(file, tr).next().is_some() {
+    if !triggered || file.implements.iter().any(|(a, _)| a == tr) {
         return;
     }
     // The implementation may live elsewhere under the path, for a type this file defines.
-    let types: Vec<&str> = file
-        .parsed
-        .items
-        .iter()
-        .filter(|i| matches!(i.kind, ItemKind::Struct | ItemKind::Enum))
-        .map(|i| i.name.as_str())
-        .collect();
-    let elsewhere = members
-        .iter()
-        .any(|m| impls_of(m, tr).any(|i| types.contains(&base_name(&i.name))));
+    let elsewhere = members.iter().any(|m| {
+        m.implements
+            .iter()
+            .any(|(a, ty)| a == tr && file.types.contains(ty))
+    });
     if elsewhere {
         return;
     }
@@ -94,14 +151,14 @@ fn anchor(
         .as_deref()
         .map(|m| format!("defines `{m}` but"))
         .unwrap_or_else(|| "is at this level but".to_string());
-    let rel = &file.path;
+    let rel = file.path;
     out.push(
         Finding::new(
             &CONTRACT_ANCHOR,
             format!(
                 "{level}: {rel} {because} has no `impl {tr}` — an addition here must fulfill the {tr} contract"
             ),
-            Location::file(rel.clone()),
+            Location::file(rel),
         )
         .with_fix(format!(
             "implement `{tr}` for the new type, or move it out of {}",
@@ -110,10 +167,9 @@ fn anchor(
     );
 }
 
-fn forbidden(c: &Contract, level: &str, file: &RustFile, out: &mut Vec<Finding>) {
+fn forbidden(c: &Contract, level: &str, file: &Source, out: &mut Vec<Finding>) {
     for pat in &c.forbid {
-        let hit = file.text.lines().position(|l| l.contains(pat.as_str()));
-        if let Some(index) = hit {
+        if let Some(index) = file.text.lines().position(|l| l.contains(pat.as_str())) {
             out.push(
                 Finding::new(
                     &CONTRACT_FORBID,
@@ -121,7 +177,7 @@ fn forbidden(c: &Contract, level: &str, file: &RustFile, out: &mut Vec<Finding>)
                         "{level}: forbidden `{pat}` under {} — not permitted at this level",
                         c.path
                     ),
-                    Location::at(file.path.clone(), index as u32 + 1),
+                    Location::at(file.path, index as u32 + 1),
                 )
                 .with_fix("route through the level's abstraction instead of the escape hatch"),
             );
@@ -129,23 +185,9 @@ fn forbidden(c: &Contract, level: &str, file: &RustFile, out: &mut Vec<Finding>)
     }
 }
 
-fn sealed(c: &Contract, level: &str, model: &RepoModel, out: &mut Vec<Finding>) {
+fn sealed(c: &Contract, level: &str, all: &[Source], out: &mut Vec<Finding>) {
     let Some(seal) = &c.sealed else { return };
-    let defined = |kinds: &[ItemKind]| {
-        model.rust().files.values().any(|f| {
-            f.parsed
-                .items
-                .iter()
-                .any(|i| kinds.contains(&i.kind) && i.name == *seal)
-        })
-    };
-    let type_kinds = [
-        ItemKind::Trait,
-        ItemKind::Struct,
-        ItemKind::Enum,
-        ItemKind::TypeAlias,
-    ];
-    if !defined(&type_kinds) {
+    if !all.iter().any(|s| s.defines.contains(&seal.as_str())) {
         out.push(
             Finding::new(
                 &CONTRACT_SEAL,
@@ -162,13 +204,12 @@ fn sealed(c: &Contract, level: &str, model: &RepoModel, out: &mut Vec<Finding>) 
         );
         return;
     }
-    if defined(&[ItemKind::Trait]) {
-        let impls: usize = model
-            .rust()
-            .files
-            .values()
-            .map(|f| impls_of(f, seal).count())
-            .sum();
+    if all.iter().any(|s| s.abstractions.contains(&seal.as_str())) {
+        let impls = all
+            .iter()
+            .flat_map(|s| &s.implements)
+            .filter(|(a, _)| a == seal)
+            .count();
         if impls < 2 {
             out.push(
                 Finding::new(
@@ -198,6 +239,7 @@ mod tests {
         let m = RepoModel::load(dir.path()).unwrap();
         // Parse now, while the files exist; the model then holds every text it needs.
         let _ = m.rust();
+        let _ = m.python();
         drop(dir);
         m
     }
@@ -255,5 +297,36 @@ mod tests {
             ),
         ]);
         assert_eq!(ids(&evaluate(&m)), ["contract-seal"]);
+    }
+
+    const PY_CONTRACT: &str = "[[contract]]\npath = \"codecs\"\nwhen_defines = \"MAGIC\"\nmust_impl = \"Codec\"\nforbid = [\"import ctypes\"]\nsealed = \"Codec\"\n";
+
+    #[test]
+    fn python_members_are_judged_by_class_bases() {
+        let m = model(&[
+            ("bonsai.toml", PY_CONTRACT),
+            ("codecs/base.py", "class Codec:\n    pass\n"),
+            (
+                "codecs/a.py",
+                "MAGIC = 1\nfrom codecs.base import Codec\nclass A(Codec):\n    pass\n",
+            ),
+            ("codecs/b.py", "MAGIC = 2\nclass B(base.Codec):\n    pass\n"),
+        ]);
+        assert!(evaluate(&m).is_empty(), "{:?}", ids(&evaluate(&m)));
+
+        let m = model(&[
+            ("bonsai.toml", PY_CONTRACT),
+            ("codecs/base.py", "class Kodec:\n    pass\n"),
+            (
+                "codecs/c.py",
+                "MAGIC = 3\nimport ctypes\nclass C(CodecExt):\n    pass\n",
+            ),
+        ]);
+        let f = evaluate(&m);
+        assert_eq!(
+            ids(&f),
+            ["contract-anchor", "contract-forbid", "contract-seal"]
+        );
+        assert_eq!(f[1].location, Location::at("codecs/c.py", 2));
     }
 }

@@ -143,102 +143,13 @@ impl SemanticIndex {
 
     /// Files used only from one directory other than their own.
     pub fn misplacements(&self) -> Vec<Misplacement> {
-        let mut users: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-        for (from, tos) in &self.file_deps {
-            for to in tos {
-                users.entry(to).or_default().insert(from);
-            }
-        }
-        let mut out: Vec<Misplacement> = users
-            .into_iter()
-            .filter_map(|(file, dependents)| {
-                let dirs: BTreeSet<&str> = dependents.iter().map(|d| dir_of(d)).collect();
-                let [only] = dirs.iter().copied().collect::<Vec<_>>()[..] else {
-                    return None;
-                };
-                (only != dir_of(file)).then(|| Misplacement {
-                    file: file.to_string(),
-                    current_dir: dir_of(file).to_string(),
-                    suggested_dir: only.to_string(),
-                    dependents: dependents.len(),
-                })
-            })
-            .collect();
-        out.sort_by(|a, b| a.file.cmp(&b.file));
-        out
+        misplacements(&self.file_deps)
     }
 
     /// Strongly connected components of the file graph with more than one file, each sorted,
     /// in sorted order. Iterative Tarjan, so deep graphs cannot overflow the stack.
     pub fn cycles(&self) -> Vec<Vec<String>> {
-        let mut names: Vec<&str> = Vec::new();
-        let mut index_of: BTreeMap<&str, usize> = BTreeMap::new();
-        for (from, tos) in &self.file_deps {
-            for f in std::iter::once(from).chain(tos) {
-                index_of.entry(f.as_str()).or_insert_with(|| {
-                    names.push(f.as_str());
-                    names.len() - 1
-                });
-            }
-        }
-        let n = names.len();
-        let mut adj = vec![Vec::new(); n];
-        for (from, tos) in &self.file_deps {
-            adj[index_of[from.as_str()]].extend(tos.iter().map(|t| index_of[t.as_str()]));
-        }
-
-        const UNSEEN: usize = usize::MAX;
-        let (mut index, mut low) = (vec![UNSEEN; n], vec![0; n]);
-        let mut on_stack = vec![false; n];
-        let (mut stack, mut next, mut out) = (Vec::new(), 0, Vec::new());
-        for start in 0..n {
-            if index[start] != UNSEEN {
-                continue;
-            }
-            index[start] = next;
-            low[start] = next;
-            next += 1;
-            stack.push(start);
-            on_stack[start] = true;
-            let mut calls = vec![(start, 0usize)];
-            while let Some(&(v, child)) = calls.last() {
-                if let Some(&w) = adj[v].get(child) {
-                    calls.last_mut().expect("non-empty").1 += 1;
-                    if index[w] == UNSEEN {
-                        index[w] = next;
-                        low[w] = next;
-                        next += 1;
-                        stack.push(w);
-                        on_stack[w] = true;
-                        calls.push((w, 0));
-                    } else if on_stack[w] {
-                        low[v] = low[v].min(index[w]);
-                    }
-                    continue;
-                }
-                if low[v] == index[v] {
-                    let mut component = Vec::new();
-                    loop {
-                        let w = stack.pop().expect("v is on the stack");
-                        on_stack[w] = false;
-                        component.push(names[w].to_string());
-                        if w == v {
-                            break;
-                        }
-                    }
-                    if component.len() > 1 {
-                        component.sort();
-                        out.push(component);
-                    }
-                }
-                calls.pop();
-                if let Some(&(parent, _)) = calls.last() {
-                    low[parent] = low[parent].min(low[v]);
-                }
-            }
-        }
-        out.sort();
-        out
+        cycles(&self.file_deps)
     }
 }
 
@@ -253,4 +164,104 @@ pub struct Misplacement {
 
 fn dir_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// Files used only from one directory other than their own.
+pub fn misplacements(file_deps: &BTreeMap<String, BTreeSet<String>>) -> Vec<Misplacement> {
+    let mut users: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (from, tos) in file_deps {
+        for to in tos {
+            users.entry(to).or_default().insert(from);
+        }
+    }
+    let mut out: Vec<Misplacement> = users
+        .into_iter()
+        .filter_map(|(file, dependents)| {
+            let dirs: BTreeSet<&str> = dependents.iter().map(|d| dir_of(d)).collect();
+            let [only] = dirs.iter().copied().collect::<Vec<_>>()[..] else {
+                return None;
+            };
+            (only != dir_of(file)).then(|| Misplacement {
+                file: file.to_string(),
+                current_dir: dir_of(file).to_string(),
+                suggested_dir: only.to_string(),
+                dependents: dependents.len(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.file.cmp(&b.file));
+    out
+}
+
+/// Strongly connected components of the file graph with more than one file, each sorted,
+/// in sorted order. Iterative Tarjan, so deep graphs cannot overflow the stack.
+pub fn cycles(file_deps: &BTreeMap<String, BTreeSet<String>>) -> Vec<Vec<String>> {
+    let mut names: Vec<&str> = Vec::new();
+    let mut index_of: BTreeMap<&str, usize> = BTreeMap::new();
+    for (from, tos) in file_deps {
+        for f in std::iter::once(from).chain(tos) {
+            index_of.entry(f.as_str()).or_insert_with(|| {
+                names.push(f.as_str());
+                names.len() - 1
+            });
+        }
+    }
+    let n = names.len();
+    let mut adj = vec![Vec::new(); n];
+    for (from, tos) in file_deps {
+        adj[index_of[from.as_str()]].extend(tos.iter().map(|t| index_of[t.as_str()]));
+    }
+
+    const UNSEEN: usize = usize::MAX;
+    let (mut index, mut low) = (vec![UNSEEN; n], vec![0; n]);
+    let mut on_stack = vec![false; n];
+    let (mut stack, mut next, mut out) = (Vec::new(), 0, Vec::new());
+    for start in 0..n {
+        if index[start] != UNSEEN {
+            continue;
+        }
+        index[start] = next;
+        low[start] = next;
+        next += 1;
+        stack.push(start);
+        on_stack[start] = true;
+        let mut calls = vec![(start, 0usize)];
+        while let Some(&(v, child)) = calls.last() {
+            if let Some(&w) = adj[v].get(child) {
+                calls.last_mut().expect("non-empty").1 += 1;
+                if index[w] == UNSEEN {
+                    index[w] = next;
+                    low[w] = next;
+                    next += 1;
+                    stack.push(w);
+                    on_stack[w] = true;
+                    calls.push((w, 0));
+                } else if on_stack[w] {
+                    low[v] = low[v].min(index[w]);
+                }
+                continue;
+            }
+            if low[v] == index[v] {
+                let mut component = Vec::new();
+                loop {
+                    let w = stack.pop().expect("v is on the stack");
+                    on_stack[w] = false;
+                    component.push(names[w].to_string());
+                    if w == v {
+                        break;
+                    }
+                }
+                if component.len() > 1 {
+                    component.sort();
+                    out.push(component);
+                }
+            }
+            calls.pop();
+            if let Some(&(parent, _)) = calls.last() {
+                low[parent] = low[parent].min(low[v]);
+            }
+        }
+    }
+    out.sort();
+    out
 }
