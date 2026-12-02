@@ -1,46 +1,20 @@
-# Bonsai — one recursive atom/parent engine for code structure AND documentation (ADR 0134).
-# Standalone workspace (own `[workspace]`) so it is isolated from the meta-repo root
-# workspace and extraction-ready (Bonsai graduates to its own repo).
-[package]
-name = "bonsai"
-version = "0.1.0"
+# Bonsai: an architecture gate and safe-refactoring tool for production repositories.
+#
+# The 1.0 rewrite is built in `crates/` beside the current implementation, which lives in
+# `legacy/` until the new CLI takes over the `bonsai` binary. `cargo build --release` at
+# this root must always produce `target/release/bonsai`: consumers build pinned revisions
+# of this repository and run that path.
+[workspace]
+resolver = "2"
+members = ["legacy"]
+default-members = ["legacy"]
+
+[workspace.package]
 edition = "2021"
-description = "A local-first repository digital twin: declarative architecture locks, typed fact snapshots, impact queries, and structural conformance."
 license = "Apache-2.0"
-repository = "https://github.com/QuiteTall/bonsai"
-keywords = ["architecture", "knowledge-graph", "refactoring", "scip", "monorepo"]
-categories = ["development-tools", "command-line-utilities"]
-
-[[bin]]
-name = "bonsai"
-path = "src/main.rs"
-
-[lib]
-name = "bonsai"
-path = "src/lib.rs"
-
-[dependencies]
-anyhow = "1"
-async-graphql = "7"
-blake3 = "1"
-clap = { version = "4", features = ["derive"] }
-ignore = "0.4"
-futures = "0.3"
-protobuf = "3"
-rayon = "1"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
-scip = "0.9"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-toml = "0.8"
-
-[dev-dependencies]
-tempfile = "3"
+repository = "https://github.com/Quitetall/bonsai"
+rust-version = "1.97"
 
 [profile.release]
 opt-level = 3
 lto = "thin"
-
-# Isolate from any parent cargo workspace.
-[workspace]
