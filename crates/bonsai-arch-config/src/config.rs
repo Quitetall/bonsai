@@ -34,6 +34,9 @@ pub struct Config {
     /// The `bonsai-github` compliance profile, kept as raw TOML: that tool owns its schema.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github: Option<toml::Table>,
+    /// `[refactor]`: how `move` verifies a change and which language servers it asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refactor: Option<RefactorCfg>,
     #[serde(default, rename = "contract", skip_serializing_if = "Vec::is_empty")]
     pub contracts: Vec<Contract>,
     #[serde(default, rename = "node")]
@@ -84,6 +87,18 @@ fn default_skip() -> Vec<String> {
 pub struct DocsCfg {
     /// Shell command run at the repository root.
     pub compose: String,
+}
+
+/// `[refactor]`: settings of the safe-refactoring engine.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct RefactorCfg {
+    /// Shell command run in the package directory after a change; failure rolls it back.
+    /// Absent: the language default (`cargo check --all-targets`, `compileall` + pyright).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify: Option<String>,
+    /// Language server command per language (`rust`, `python`, `typescript`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lsp: BTreeMap<String, String>,
 }
 
 /// `[rules]`. Every rule is opt-in.

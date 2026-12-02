@@ -1,0 +1,23 @@
+[package]
+name = "bonsai-arch-refactor"
+version = "0.9.0-alpha.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Bonsai's safe refactoring engine: checked file moves, verified and rolled back byte for byte on failure."
+keywords = ["architecture", "refactoring"]
+categories = ["development-tools"]
+
+[dependencies]
+blake3 = { workspace = true }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=0.9.0-alpha.0" }
+bonsai-arch-lang = { path = "../bonsai-arch-lang", version = "=0.9.0-alpha.0" }
+bonsai-arch-model = { path = "../bonsai-arch-model", version = "=0.9.0-alpha.0" }
+serde_json = { workspace = true }
+tree-sitter = { workspace = true }
+tree-sitter-python = { workspace = true }
+tree-sitter-rust = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
