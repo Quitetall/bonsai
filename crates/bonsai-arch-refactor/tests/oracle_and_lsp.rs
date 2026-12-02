@@ -168,7 +168,8 @@ fn rust_analyzer_answers_a_same_directory_rename() {
     let installed = std::process::Command::new("rust-analyzer")
         .arg("--version")
         .output()
-        .is_ok();
+        // A rustup proxy without the component installed exists but exits non-zero.
+        .is_ok_and(|out| out.status.success());
     if !installed {
         assert!(
             !required,
