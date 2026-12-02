@@ -7,6 +7,8 @@ pub mod blueprints;
 pub mod conformance;
 /// `[[contract]]` rules.
 pub mod contracts;
+/// `tree-invariant` and `leanness-ratchet`.
+pub mod leanness;
 /// Every registered rule.
 pub mod registry;
 
@@ -15,10 +17,14 @@ pub use registry::{lookup, REGISTRY};
 use bonsai_arch_core::Finding;
 use bonsai_arch_model::RepoModel;
 
-/// Every finding the `check` gate considers, before allow-lists and diff scoping.
-pub fn gate(model: &RepoModel) -> Vec<Finding> {
-    let mut out = contracts::evaluate(model);
+/// Every finding the `check` gate considers, before allow-lists and diff scoping. Fails
+/// when `bonsai.lean.json` exists but cannot be read: a ratchet that cannot be read must not
+/// pass silently.
+pub fn gate(model: &RepoModel) -> Result<Vec<Finding>, bonsai_arch_config::Error> {
+    let mut out = leanness::tree_invariant(model);
+    out.extend(leanness::leanness_ratchet(model)?);
+    out.extend(contracts::evaluate(model));
     out.extend(conformance::evaluate(model));
     out.extend(blueprints::evaluate(model));
-    out
+    Ok(out)
 }
