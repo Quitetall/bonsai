@@ -385,6 +385,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bonsai-github"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "anyhow",
+ "bonsai-arch-config",
+ "clap",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "bonsai-legacy"
 version = "0.3.0"
 dependencies = [
