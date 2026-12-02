@@ -58,6 +58,8 @@ pub struct SemanticIndex {
     pub file_deps: BTreeMap<String, BTreeSet<String>>,
     /// Every file the indexes cover.
     pub documents: BTreeSet<String>,
+    /// Reference occurrences seen (every non-definition occurrence, resolved or not).
+    pub occurrences: usize,
 }
 
 impl SemanticIndex {
@@ -106,6 +108,7 @@ impl SemanticIndex {
                 if occ.symbol_roles & ROLE_DEFINITION != 0 {
                     continue;
                 }
+                g.occurrences += 1;
                 let Some(target) = g.symbols.get(&occ.symbol) else {
                     continue;
                 };
@@ -139,6 +142,7 @@ impl SemanticIndex {
             self.file_deps.entry(k).or_default().extend(v);
         }
         self.documents.extend(other.documents);
+        self.occurrences += other.occurrences;
     }
 
     /// Files used only from one directory other than their own.

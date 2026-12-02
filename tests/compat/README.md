@@ -8,6 +8,7 @@ harness passes against it.
 |---|---|---|
 | `tests/openwarrant.rs` | OpenWarrant `war bonsai check` | `--version` format; `check --format json` layout, finding shape (its `valid_finding`), rule ids, exit 1 exactly on an error finding, `--since` scoping |
 | `tests/katana.rs` | Katana `bonsai.rs`, `oracle.rs` | Its exact command strings: graph refresh with a fresh SCIP index, BQL `IMPACT`/`DEPENDENCIES`, `check --root .` |
+| `tests/port_commands.rs` | the 1.0 CLI (`bonsai-next`) | `init`, `tree`, `stat`, `docs`, `ffi`, `index`, `hook`, `diff`, `apply` run through legacy and `bonsai-next` on the same fixtures: identical stdout and exit code (`BONSAI_NEXT_BIN` selects the 1.0 binary) |
 | `tests/lamquant.rs` | LamQuant CI and pre-commit hook | Its `bonsai.toml` shape, `bonsai.lean.json` with `_note` keys, a locked blueprint (lock schema 2) |
 
 ## Running
@@ -34,3 +35,7 @@ rule registry lands (M4).
 
 `fixtures/layered` is a two-module crate whose `core` calls up into `app`, with a committed
 `index.scip` from `rust-analyzer scip .`. Regenerate the index after editing its sources.
+
+`tests/port_commands.rs` always compares the legacy binary (`BONSAI_LEGACY_BIN`, default the
+workspace `bonsai`) with the 1.0 CLI (`BONSAI_NEXT_BIN`, default `bonsai-next`); `BONSAI_BIN` does
+not affect it.

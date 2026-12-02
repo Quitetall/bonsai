@@ -260,6 +260,7 @@ dependencies = [
  "bonsai-arch-core",
  "bonsai-arch-engine",
  "bonsai-arch-facts",
+ "bonsai-arch-lang",
  "bonsai-arch-model",
  "bonsai-arch-refactor",
  "bonsai-arch-rules",
@@ -267,6 +268,7 @@ dependencies = [
  "clap",
  "libc",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
