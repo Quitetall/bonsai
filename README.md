@@ -58,8 +58,11 @@ Code and docs are the **same** node type, differing only by `plane`.
 ## Install
 
 ```sh
-cargo install --path .          # or: cargo build --release
+cargo install --path legacy     # or: cargo build --release
 ```
+
+Tagged versions also ship a prebuilt Linux x86_64 binary on the GitHub release page:
+`bonsai-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` with its `.sha256`.
 
 ## Use
 
