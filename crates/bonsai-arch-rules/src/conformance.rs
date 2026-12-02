@@ -2,7 +2,7 @@
 //! are used, no dependency cycles (when forbidden), and growth stays bounded.
 //!
 //! Layering, placement and cycles read the file dependency graph: SCIP's (every indexed
-//! language) and the Python and TypeScript imports. Without either, those rules cannot be judged; the gate then
+//! language) and the Python, TypeScript and C/C++ imports. Without either, those rules cannot be judged; the gate then
 //! says so with `coverage-unmeasured` instead of passing them.
 
 use crate::registry::{
@@ -34,7 +34,7 @@ pub fn evaluate(model: &RepoModel) -> Vec<Finding> {
         None if needs_graph => out.push(
             Finding::new(
                 &COVERAGE_UNMEASURED,
-                "layering, placement and cycle rules are declared but there is no dependency graph (no SCIP index, no Python or TypeScript sources), so they were not checked",
+                "layering, placement and cycle rules are declared but there is no dependency graph (no SCIP index, no Python, TypeScript or C/C++ sources), so they were not checked",
                 Location::file("bonsai.toml"),
             )
             .with_fix("generate an index (e.g. `rust-analyzer scip .`) at the repository root or in .bonsai/indexes/"),
@@ -250,7 +250,7 @@ mod tests {
         }
         let m = RepoModel::load(dir.path()).unwrap();
         // Parse while the files exist.
-        let _ = (m.rust(), m.python(), m.typescript());
+        let _ = (m.rust(), m.python(), m.typescript(), m.cpp());
         m
     }
 
@@ -334,5 +334,27 @@ mod tests {
             "{f:?}"
         );
         assert_eq!(f[0].location.file, "src/core/base.ts");
+    }
+
+    #[test]
+    fn cpp_includes_feed_the_graph_rules() {
+        let m = model(&[
+            ("bonsai.toml", "[rules]\nlayers = [\"core\", \"app\"]\nforbid_cycles = true\n\n[[node]]\nid = \"src/core\"\nfacets = { layer = \"core\" }\n\n[[node]]\nid = \"src/app\"\nfacets = { layer = \"app\" }\n"),
+            ("CMakeLists.txt", "project(app)\n"),
+            ("src/core/base.h", "#include \"../app/ui.h\"\n#define BASE 1\n"),
+            ("src/app/ui.h", "#include \"../core/base.h\"\n#define UI BASE\n"),
+        ]);
+        let f = evaluate(&m);
+        assert_eq!(
+            ids(&f),
+            ["conformance-layering", "conformance-cycle"],
+            "{f:?}"
+        );
+        assert_eq!(f[0].location.file, "src/core/base.h");
+        assert!(m
+            .dependency_graph()
+            .unwrap()
+            .sources
+            .contains(&"cpp-includes"));
     }
 }

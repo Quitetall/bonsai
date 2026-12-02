@@ -2,9 +2,10 @@
 //! reach for forbidden text (`contract-forbid`), and its sealed seam keeps existing
 //! (`contract-seal`, with `abstraction-premature` when the seal has under two implementers).
 //!
-//! Members are the Rust, Python and TypeScript files under the contract's path. Implementations and type
-//! definitions come from syntax items: in Rust `impl Anchor for T`, in Python and TypeScript a
-//! class with `Anchor` among its bases (`extends`/`implements`). So `impl CodecExt` no longer counts as `impl Codec`, and a
+//! Members are the Rust, Python, TypeScript and C/C++ files under the contract's path.
+//! Implementations and type definitions come from syntax items: in Rust `impl Anchor for T`, in
+//! Python, TypeScript and C++ a class with `Anchor` among its bases (`extends`/`implements`,
+//! `class X : public Anchor`). So `impl CodecExt` no longer counts as `impl Codec`, and a
 //! commented-out `trait Codec` no longer keeps a seal. `when_defines` and `forbid` stay plain
 //! text matches, as configured.
 
@@ -107,6 +108,28 @@ fn sources(model: &RepoModel) -> Vec<Source<'_>> {
                 .filter(|i| matches!(i.kind, ItemKind::Class | ItemKind::Trait))
                 .map(|i| i.name.as_str())
                 .collect(),
+        });
+    }
+    for f in model.cpp().files.values() {
+        let items = &f.parsed.items;
+        let is_type = |i: &&bonsai_arch_lang::Item| {
+            matches!(i.kind, ItemKind::Class | ItemKind::Struct | ItemKind::Union)
+        };
+        let classes: Vec<_> = items.iter().filter(is_type).collect();
+        out.push(Source {
+            path: &f.path,
+            text: &f.text,
+            types: classes.iter().map(|c| c.name.as_str()).collect(),
+            implements: classes
+                .iter()
+                .flat_map(|c| c.bases.iter().map(move |b| (base_name(b), c.name.as_str())))
+                .collect(),
+            defines: items
+                .iter()
+                .filter(|i| is_type(i) || matches!(i.kind, ItemKind::Enum | ItemKind::TypeAlias))
+                .map(|i| i.name.as_str())
+                .collect(),
+            abstractions: classes.iter().map(|c| c.name.as_str()).collect(),
         });
     }
     out
@@ -269,6 +292,7 @@ mod tests {
         let _ = m.rust();
         let _ = m.python();
         let _ = m.typescript();
+        let _ = m.cpp();
         drop(dir);
         m
     }
@@ -383,5 +407,44 @@ mod tests {
             ids(&evaluate(&m)),
             ["contract-anchor", "contract-forbid", "contract-seal"]
         );
+    }
+
+    #[test]
+    fn cpp_members_are_judged_by_base_classes() {
+        let contract = "[[contract]]\npath = \"src/codecs\"\nwhen_defines = \"MAGIC\"\nmust_impl = \"Codec\"\nforbid = [\"goto \"]\nsealed = \"Codec\"\n";
+        let m = model(&[
+            ("bonsai.toml", contract),
+            ("CMakeLists.txt", "project(app)\n"),
+            (
+                "src/codecs/codec.hpp",
+                "class Codec { public: virtual void encode() = 0; };\n",
+            ),
+            (
+                "src/codecs/a.hpp",
+                "#define MAGIC 1\nclass A : public Codec { void encode() override {} };\n",
+            ),
+            (
+                "src/codecs/b.hpp",
+                "#define MAGIC 2\nclass B : public Base, private ns::Codec<int> {};\n",
+            ),
+        ]);
+        assert!(evaluate(&m).is_empty(), "{:?}", ids(&evaluate(&m)));
+        let m = model(&[
+            ("bonsai.toml", contract),
+            ("CMakeLists.txt", "project(app)\n"),
+            ("src/codecs/codec.hpp", "class Kodec {};\n"),
+            (
+                "src/codecs/c.c",
+                "#define MAGIC 3\nint f(void) { goto end; end: return 0; }\n",
+            ),
+            ("src/codecs/d.cpp", "class D : public CodecExt {};\n"),
+        ]);
+        let f = evaluate(&m);
+        assert_eq!(
+            ids(&f),
+            ["contract-anchor", "contract-forbid", "contract-seal"],
+            "{f:?}"
+        );
+        assert_eq!(f[1].location, Location::at("src/codecs/c.c", 2));
     }
 }
