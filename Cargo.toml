@@ -17,6 +17,7 @@ members = [
     "crates/bonsai-arch-rules",
     "crates/bonsai-arch-engine",
     "crates/bonsai-arch-facts",
+    "crates/bonsai-arch-refactor",
     "crates/bonsai-arch",
     "crates/bonsai-github",
     "tests/compat",

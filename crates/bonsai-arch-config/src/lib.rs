@@ -22,7 +22,9 @@ pub use blueprint::{
     Flow, Implementation, Lifecycle, Port, Slot, Witness, WitnessKind, WitnessResult,
     LOCK_SCHEMA_VERSION,
 };
-pub use config::{Config, ConfigFile, Contract, DocsCfg, Meta, NodeSpec, Rules, DEFAULT_SKIP};
+pub use config::{
+    Config, ConfigFile, Contract, DocsCfg, Meta, NodeSpec, RefactorCfg, Rules, DEFAULT_SKIP,
+};
 pub use error::{Error, Result};
 
 /// The configuration file name at a repository root.

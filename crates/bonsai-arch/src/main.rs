@@ -22,6 +22,12 @@ struct Cli {
 enum Command {
     /// Fail when the repository breaks its declared architecture.
     Check(cmd::check::Args),
+    /// Move a source file and fix every reference, verified and rolled back on failure.
+    Move(cmd::mv::Args),
+    /// Say which directory of its package a file belongs in (read-only).
+    Place(cmd::place::Args),
+    /// Propose (and with --write, apply) the moves that put files where they are coupled.
+    Tidy(cmd::tidy::Args),
     /// Author, prove, lock, and scaffold declarative architecture shapes.
     Blueprint {
         #[command(subcommand)]
@@ -40,6 +46,9 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Check(args) => cmd::check::run(&args),
+        Command::Move(args) => cmd::mv::run(&args),
+        Command::Place(args) => cmd::place::run(&args),
+        Command::Tidy(args) => cmd::tidy::run(&args),
         Command::Blueprint { action } => cmd::blueprint::run(action),
         Command::Graph { root, action } => {
             cmd::graph::run(&root, action).map(|()| ExitCode::SUCCESS)

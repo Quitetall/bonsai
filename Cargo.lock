@@ -261,9 +261,11 @@ dependencies = [
  "bonsai-arch-engine",
  "bonsai-arch-facts",
  "bonsai-arch-model",
+ "bonsai-arch-refactor",
  "bonsai-arch-rules",
  "bonsai-arch-scip",
  "clap",
+ "libc",
  "serde_json",
 ]
 
@@ -354,6 +356,21 @@ dependencies = [
  "bonsai-arch-scip",
  "bonsai-legacy",
  "tempfile",
+]
+
+[[package]]
+name = "bonsai-arch-refactor"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "blake3",
+ "bonsai-arch-config",
+ "bonsai-arch-lang",
+ "bonsai-arch-model",
+ "serde_json",
+ "tempfile",
+ "tree-sitter",
+ "tree-sitter-python",
+ "tree-sitter-rust",
 ]
 
 [[package]]
