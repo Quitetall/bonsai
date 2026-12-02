@@ -45,7 +45,7 @@ fn corrupt_index_is_an_error() {
     std::fs::create_dir_all(&dir).unwrap();
     let bad = dir.join("bad.scip");
     std::fs::write(&bad, b"\xff\xff not protobuf").unwrap();
-    let err = bonsai_arch_scip::load(&[bad.clone()]).unwrap_err();
+    let err = bonsai_arch_scip::load(std::slice::from_ref(&bad)).unwrap_err();
     assert_eq!(err.path, bad);
     std::fs::remove_dir_all(dir).unwrap();
 }
