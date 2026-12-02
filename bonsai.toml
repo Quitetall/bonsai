@@ -23,16 +23,16 @@ language = "markdown"
 plane = "docs"
 
 [[node]]
-id = "src"
+id = "legacy"
 kind = "composite"
 plane = "code"
 parent = "."
-anchors = ["src"]
+anchors = ["legacy"]
 
 [node.facets]
 language = "rust"
 plane = "code"
 
 [[contract]]
-path = "src"
+path = "legacy/src"
 level = "move-engine"

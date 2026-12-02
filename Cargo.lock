@@ -255,7 +255,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bonsai"
+name = "bonsai-legacy"
 version = "0.1.0"
 dependencies = [
  "anyhow",
