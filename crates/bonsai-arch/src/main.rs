@@ -27,6 +27,13 @@ enum Command {
         #[command(subcommand)]
         action: cmd::blueprint::Action,
     },
+    /// Build and query immutable, provenance-bearing repository fact snapshots.
+    Graph {
+        #[arg(long, default_value = ".")]
+        root: std::path::PathBuf,
+        #[command(subcommand)]
+        action: cmd::graph::Action,
+    },
 }
 
 fn main() -> ExitCode {
@@ -34,6 +41,9 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Check(args) => cmd::check::run(&args),
         Command::Blueprint { action } => cmd::blueprint::run(action),
+        Command::Graph { root, action } => {
+            cmd::graph::run(&root, action).map(|()| ExitCode::SUCCESS)
+        }
     };
     match result {
         Ok(code) => code,
