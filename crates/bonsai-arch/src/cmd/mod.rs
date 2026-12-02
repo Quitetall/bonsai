@@ -1,5 +1,7 @@
 //! One module per subcommand.
 
+/// `bonsai blueprint`.
+pub mod blueprint;
 /// `bonsai check`.
 pub mod check;
 

@@ -1,6 +1,8 @@
 //! Bonsai's rules. [`registry`] lists every rule id; each other module evaluates one family
 //! of rules over a [`RepoModel`](bonsai_arch_model::RepoModel).
 
+/// Blueprint locks, contracts and evolution.
+pub mod blueprints;
 /// `[rules]` conformance.
 pub mod conformance;
 /// `[[contract]]` rules.
@@ -17,5 +19,6 @@ use bonsai_arch_model::RepoModel;
 pub fn gate(model: &RepoModel) -> Vec<Finding> {
     let mut out = contracts::evaluate(model);
     out.extend(conformance::evaluate(model));
+    out.extend(blueprints::evaluate(model));
     out
 }
