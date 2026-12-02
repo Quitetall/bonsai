@@ -78,6 +78,8 @@ pub enum ItemKind {
     /// A function declared in a trait (with or without a default body).
     TraitMethod,
     Struct,
+    /// A Python `class`.
+    Class,
     Enum,
     Union,
     Trait,
@@ -114,4 +116,7 @@ pub struct Item {
     pub string_refs: Vec<String>,
     /// For an `impl` and its methods: the implemented trait, if any.
     pub trait_name: Option<String>,
+    /// For a Python class: its base-class expressions as written (`Base`, `abc.ABC`), in
+    /// order, keyword arguments (`metaclass=…`) left out. Empty for everything else.
+    pub bases: Vec<String>,
 }

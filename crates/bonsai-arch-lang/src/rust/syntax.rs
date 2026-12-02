@@ -129,6 +129,7 @@ fn visit_list(list: &Node<'_>, ctx: &Ctx<'_>, out: &mut ParsedFile) {
                 ItemKind::Method => ctx.trait_name.clone(),
                 _ => None,
             },
+            bases: Vec::new(),
         };
         let visibility = item.visibility;
         let doc = item.doc;
