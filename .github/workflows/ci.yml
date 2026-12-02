@@ -39,8 +39,8 @@ jobs:
       - name: build (release)
         run: cargo build --locked --release
 
-  # Dependency policy: licenses, sources, and the offline rule (no HTTP client in the
-  # analysis crates). Advisories join this job once the legacy dependency tree is updated.
+  # Dependency policy: RustSec advisories, licenses, sources, and the offline rule (no HTTP
+  # client in the analysis crates).
   deny:
     name: cargo deny
     runs-on: ubuntu-latest
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: EmbarkStudios/cargo-deny-action@70f81531115945ba6eb6b941ec9d39d063438eb9 # v2.1.2
         with:
-          command: check bans licenses sources
+          command: check
 
   # Dogfood: Bonsai gates its own leanness. Regressions fail the build; findings upload as SARIF.
   leanness:
