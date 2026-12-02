@@ -1,6 +1,6 @@
 [package]
 name = "bonsai-arch"
-version = "0.9.0-alpha.0"
+version = "1.0.0-rc.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,23 +9,22 @@ description = "Bonsai: an architecture gate and safe-refactoring tool for produc
 keywords = ["architecture", "lint", "refactoring", "monorepo", "static-analysis"]
 categories = ["development-tools", "command-line-utilities"]
 
-# Ships as `bonsai-next` beside the legacy `bonsai` until the 1.0 switch.
 [[bin]]
-name = "bonsai-next"
+name = "bonsai"
 path = "src/main.rs"
 
 [dependencies]
 blake3 = { workspace = true }
-bonsai-arch-blueprint = { path = "../bonsai-arch-blueprint", version = "=0.9.0-alpha.0" }
-bonsai-arch-config = { path = "../bonsai-arch-config", version = "=0.9.0-alpha.0" }
-bonsai-arch-core = { path = "../bonsai-arch-core", version = "=0.9.0-alpha.0" }
-bonsai-arch-engine = { path = "../bonsai-arch-engine", version = "=0.9.0-alpha.0" }
-bonsai-arch-facts = { path = "../bonsai-arch-facts", version = "=0.9.0-alpha.0" }
-bonsai-arch-lang = { path = "../bonsai-arch-lang", version = "=0.9.0-alpha.0" }
-bonsai-arch-model = { path = "../bonsai-arch-model", version = "=0.9.0-alpha.0" }
-bonsai-arch-refactor = { path = "../bonsai-arch-refactor", version = "=0.9.0-alpha.0" }
-bonsai-arch-rules = { path = "../bonsai-arch-rules", version = "=0.9.0-alpha.0" }
-bonsai-arch-scip = { path = "../bonsai-arch-scip", version = "=0.9.0-alpha.0" }
+bonsai-arch-blueprint = { path = "../bonsai-arch-blueprint", version = "=1.0.0-rc.1" }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=1.0.0-rc.1" }
+bonsai-arch-core = { path = "../bonsai-arch-core", version = "=1.0.0-rc.1" }
+bonsai-arch-engine = { path = "../bonsai-arch-engine", version = "=1.0.0-rc.1" }
+bonsai-arch-facts = { path = "../bonsai-arch-facts", version = "=1.0.0-rc.1" }
+bonsai-arch-lang = { path = "../bonsai-arch-lang", version = "=1.0.0-rc.1" }
+bonsai-arch-model = { path = "../bonsai-arch-model", version = "=1.0.0-rc.1" }
+bonsai-arch-refactor = { path = "../bonsai-arch-refactor", version = "=1.0.0-rc.1" }
+bonsai-arch-rules = { path = "../bonsai-arch-rules", version = "=1.0.0-rc.1" }
+bonsai-arch-scip = { path = "../bonsai-arch-scip", version = "=1.0.0-rc.1" }
 clap = { workspace = true }
 libc = "0.2"
 serde_json = { workspace = true }

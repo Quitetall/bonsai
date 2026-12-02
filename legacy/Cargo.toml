@@ -12,7 +12,7 @@ keywords = ["architecture", "knowledge-graph", "refactoring", "scip", "monorepo"
 categories = ["development-tools", "command-line-utilities"]
 
 [[bin]]
-name = "bonsai"
+name = "bonsai-legacy"
 path = "src/main.rs"
 
 [lib]

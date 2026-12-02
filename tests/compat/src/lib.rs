@@ -17,11 +17,11 @@ pub enum Target {
     Next,
 }
 
-/// Reads `BONSAI_COMPAT_TARGET`.
+/// Reads `BONSAI_COMPAT_TARGET`: `next` (the default since the 1.0 switch) or `legacy`.
 pub fn target() -> Target {
     match std::env::var("BONSAI_COMPAT_TARGET").as_deref() {
-        Err(_) | Ok("legacy") => Target::Legacy,
-        Ok("next") => Target::Next,
+        Ok("legacy") => Target::Legacy,
+        Err(_) | Ok("next") => Target::Next,
         Ok(other) => panic!("BONSAI_COMPAT_TARGET must be `legacy` or `next`, not `{other}`"),
     }
 }
@@ -35,23 +35,22 @@ pub fn bonsai_bin() -> PathBuf {
     sibling_bin("bonsai")
 }
 
-/// The 1.0 CLI (`bonsai-next`): `BONSAI_NEXT_BIN`, else the one built beside `bonsai`.
+/// The 1.0 CLI: `BONSAI_NEXT_BIN`, else the workspace's `bonsai`.
 pub fn next_bin() -> PathBuf {
     if let Some(path) = std::env::var_os("BONSAI_NEXT_BIN") {
         return PathBuf::from(path);
     }
-    sibling_bin("bonsai-next")
+    sibling_bin("bonsai")
 }
 
-/// The legacy `bonsai` binary, for tests that compare legacy with the 1.0 CLI:
-/// `BONSAI_LEGACY_BIN`, else the workspace's `bonsai`. Unlike [`bonsai_bin`], `BONSAI_BIN`
-/// does not redirect it, so the harness can judge `bonsai-next` while these tests still
-/// compare against legacy.
+/// The pre-1.0 implementation, for tests that compare it with the 1.0 CLI:
+/// `BONSAI_LEGACY_BIN`, else the workspace's `bonsai-legacy`. `BONSAI_BIN` does not redirect
+/// it.
 pub fn legacy_bin() -> PathBuf {
     if let Some(path) = std::env::var_os("BONSAI_LEGACY_BIN") {
         return PathBuf::from(path);
     }
-    sibling_bin("bonsai")
+    sibling_bin("bonsai-legacy")
 }
 
 /// The workspace binary `name` for the profile this test was built with.

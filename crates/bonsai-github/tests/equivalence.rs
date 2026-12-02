@@ -17,19 +17,19 @@ fn new_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_bonsai-github"))
 }
 
-/// The legacy `bonsai` binary beside this crate's binary, built on demand if the test run did
-/// not build it.
+/// The legacy binary (`bonsai-legacy`) beside this crate's binary, built on demand if the test
+/// run did not build it.
 fn legacy_bin() -> PathBuf {
-    let path = new_bin().with_file_name(format!("bonsai{}", std::env::consts::EXE_SUFFIX));
+    let path = new_bin().with_file_name(format!("bonsai-legacy{}", std::env::consts::EXE_SUFFIX));
     if !path.exists() {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let status = Command::new(cargo)
-            .args(["build", "-p", "bonsai-legacy", "--bin", "bonsai"])
+            .args(["build", "-p", "bonsai-legacy", "--bin", "bonsai-legacy"])
             .status()
             .expect("run cargo build for the legacy binary");
         assert!(status.success(), "building bonsai-legacy failed");
     }
-    assert!(path.exists(), "no legacy bonsai at {}", path.display());
+    assert!(path.exists(), "no bonsai-legacy at {}", path.display());
     path
 }
 

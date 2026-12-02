@@ -48,7 +48,7 @@ covers = ["ingest", "output"]
 }
 
 fn bonsai() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_bonsai"))
+    Command::new(env!("CARGO_BIN_EXE_bonsai-legacy"))
 }
 
 #[test]
