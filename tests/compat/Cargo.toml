@@ -1,0 +1,13 @@
+# The compatibility harness: Bonsai's external contracts, checked by running a built `bonsai`
+# binary. It passes against `legacy/` today and must pass against the 1.0 CLI before that CLI
+# takes over the binary. See README.md in this directory.
+[package]
+name = "bonsai-compat"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json = { workspace = true }
+tempfile = { workspace = true }
