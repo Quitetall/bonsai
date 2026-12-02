@@ -38,7 +38,7 @@ rules! {
     CONFORMANCE_PLACEMENT = "conformance-placement", Architecture, Error, File,
         "A file is used only from one other directory, and placement is enforced.";
     CONFORMANCE_CYCLE = "conformance-cycle", Architecture, Error, Repo,
-        "Packages, or Python/TypeScript modules, depend on each other in a cycle.";
+        "Packages, or Python/TypeScript modules or C/C++ files, depend on each other in a cycle.";
     CONFORMANCE_SIZE = "conformance-size", Architecture, Error, File,
         "A directory holds more files than `max_files_per_dir` allows.";
     TREE_INVARIANT = "tree-invariant", Architecture, Error, Repo,

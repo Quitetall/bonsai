@@ -14,6 +14,7 @@ pub use scan::Scan;
 pub use tree::{Kind, Node, NodeId, Tree};
 
 use bonsai_arch_config::{Config, ConfigFile, CONFIG_FILE};
+use bonsai_arch_lang::cpp::CppProject;
 use bonsai_arch_lang::python::PythonProject;
 use bonsai_arch_lang::rust::RustProject;
 use bonsai_arch_lang::typescript::TypeScriptProject;
@@ -37,6 +38,8 @@ pub struct RepoModel {
     python: OnceLock<PythonProject>,
     /// Parsed on first use, like `rust`.
     typescript: OnceLock<TypeScriptProject>,
+    /// Parsed on first use, like `rust`.
+    cpp: OnceLock<CppProject>,
     /// Facts from the repository's SCIP indexes, when it has any.
     pub semantic: Option<Semantic>,
 }
@@ -48,11 +51,20 @@ fn is_script(file: &str) -> bool {
         .any(|ext| file.ends_with(ext))
 }
 
+/// A C or C++ source or header file.
+fn is_cpp(file: &str) -> bool {
+    [
+        ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".ipp", ".inl",
+    ]
+    .iter()
+    .any(|ext| file.ends_with(ext))
+}
+
 /// File → files it depends on, from every available source.
 #[derive(Debug, Clone, Default)]
 pub struct DependencyGraph {
     pub edges: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
-    /// Where the edges came from (`scip`, `python-imports`, `typescript-imports`).
+    /// Where the edges came from (`scip`, `python-imports`, `typescript-imports`, `cpp-includes`).
     pub sources: Vec<&'static str>,
 }
 
@@ -94,8 +106,14 @@ impl RepoModel {
             .get_or_init(|| TypeScriptProject::load(&self.root, &self.files))
     }
 
+    /// The C/C++ view of the repository, parsed on first call.
+    pub fn cpp(&self) -> &CppProject {
+        self.cpp
+            .get_or_init(|| CppProject::load(&self.root, &self.files))
+    }
+
     /// The file dependency graph the conformance rules judge: SCIP's file graph (every
-    /// indexed language) united with the Python and TypeScript import graphs from syntax. `None` when neither
+    /// indexed language) united with the Python and TypeScript import graphs and the C/C++ include graph from syntax. `None` when neither
     /// exists, so a rule can say it was not measured instead of passing.
     pub fn dependency_graph(&self) -> Option<DependencyGraph> {
         let mut graph = DependencyGraph::default();
@@ -119,6 +137,13 @@ impl RepoModel {
         if self.files.iter().any(|f| is_script(f)) {
             graph.sources.push("typescript-imports");
             for (from, tos) in &self.typescript().imports.graph {
+                let tos = tos.iter().filter(|t| *t != from).cloned();
+                graph.edges.entry(from.clone()).or_default().extend(tos);
+            }
+        }
+        if self.files.iter().any(|f| is_cpp(f)) {
+            graph.sources.push("cpp-includes");
+            for (from, tos) in &self.cpp().includes.graph {
                 let tos = tos.iter().filter(|t| *t != from).cloned();
                 graph.edges.entry(from.clone()).or_default().extend(tos);
             }
@@ -175,6 +200,7 @@ impl RepoModel {
             rust: OnceLock::new(),
             python: OnceLock::new(),
             typescript: OnceLock::new(),
+            cpp: OnceLock::new(),
             semantic,
         })
     }
