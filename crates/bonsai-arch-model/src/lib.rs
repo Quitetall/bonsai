@@ -16,6 +16,7 @@ pub use tree::{Kind, Node, NodeId, Tree};
 use bonsai_arch_config::{Config, ConfigFile, CONFIG_FILE};
 use bonsai_arch_lang::python::PythonProject;
 use bonsai_arch_lang::rust::RustProject;
+use bonsai_arch_lang::typescript::TypeScriptProject;
 use bonsai_arch_lang::walk;
 use bonsai_arch_scip::SemanticIndex;
 use std::path::{Path, PathBuf};
@@ -34,15 +35,24 @@ pub struct RepoModel {
     rust: OnceLock<RustProject>,
     /// Parsed on first use, like `rust`.
     python: OnceLock<PythonProject>,
+    /// Parsed on first use, like `rust`.
+    typescript: OnceLock<TypeScriptProject>,
     /// Facts from the repository's SCIP indexes, when it has any.
     pub semantic: Option<Semantic>,
+}
+
+/// A TypeScript or JavaScript source file.
+fn is_script(file: &str) -> bool {
+    [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
+        .iter()
+        .any(|ext| file.ends_with(ext))
 }
 
 /// File → files it depends on, from every available source.
 #[derive(Debug, Clone, Default)]
 pub struct DependencyGraph {
     pub edges: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
-    /// Where the edges came from (`scip`, `python-imports`).
+    /// Where the edges came from (`scip`, `python-imports`, `typescript-imports`).
     pub sources: Vec<&'static str>,
 }
 
@@ -78,8 +88,14 @@ impl RepoModel {
             .get_or_init(|| PythonProject::load(&self.root, &self.files))
     }
 
+    /// The TypeScript/JavaScript view of the repository, parsed on first call.
+    pub fn typescript(&self) -> &TypeScriptProject {
+        self.typescript
+            .get_or_init(|| TypeScriptProject::load(&self.root, &self.files))
+    }
+
     /// The file dependency graph the conformance rules judge: SCIP's file graph (every
-    /// indexed language) united with Python's import graph from syntax. `None` when neither
+    /// indexed language) united with the Python and TypeScript import graphs from syntax. `None` when neither
     /// exists, so a rule can say it was not measured instead of passing.
     pub fn dependency_graph(&self) -> Option<DependencyGraph> {
         let mut graph = DependencyGraph::default();
@@ -96,6 +112,13 @@ impl RepoModel {
         if self.files.iter().any(|f| f.ends_with(".py")) {
             graph.sources.push("python-imports");
             for (from, tos) in &self.python().imports.graph {
+                let tos = tos.iter().filter(|t| *t != from).cloned();
+                graph.edges.entry(from.clone()).or_default().extend(tos);
+            }
+        }
+        if self.files.iter().any(|f| is_script(f)) {
+            graph.sources.push("typescript-imports");
+            for (from, tos) in &self.typescript().imports.graph {
                 let tos = tos.iter().filter(|t| *t != from).cloned();
                 graph.edges.entry(from.clone()).or_default().extend(tos);
             }
@@ -151,6 +174,7 @@ impl RepoModel {
             files,
             rust: OnceLock::new(),
             python: OnceLock::new(),
+            typescript: OnceLock::new(),
             semantic,
         })
     }

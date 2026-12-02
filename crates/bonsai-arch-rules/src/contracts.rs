@@ -2,9 +2,9 @@
 //! reach for forbidden text (`contract-forbid`), and its sealed seam keeps existing
 //! (`contract-seal`, with `abstraction-premature` when the seal has under two implementers).
 //!
-//! Members are the Rust and Python files under the contract's path. Implementations and type
-//! definitions come from syntax items: in Rust `impl Anchor for T`, in Python a class with
-//! `Anchor` among its bases. So `impl CodecExt` no longer counts as `impl Codec`, and a
+//! Members are the Rust, Python and TypeScript files under the contract's path. Implementations and type
+//! definitions come from syntax items: in Rust `impl Anchor for T`, in Python and TypeScript a
+//! class with `Anchor` among its bases (`extends`/`implements`). So `impl CodecExt` no longer counts as `impl Codec`, and a
 //! commented-out `trait Codec` no longer keeps a seal. `when_defines` and `forbid` stay plain
 //! text matches, as configured.
 
@@ -79,6 +79,34 @@ fn sources(model: &RepoModel) -> Vec<Source<'_>> {
                 .collect(),
             defines: classes.iter().map(|c| c.name.as_str()).collect(),
             abstractions: classes.iter().map(|c| c.name.as_str()).collect(),
+        });
+    }
+    for f in model.typescript().files.values() {
+        let items = &f.parsed.items;
+        let classes: Vec<_> = items.iter().filter(|i| i.kind == ItemKind::Class).collect();
+        out.push(Source {
+            path: &f.path,
+            text: &f.text,
+            types: classes.iter().map(|c| c.name.as_str()).collect(),
+            implements: classes
+                .iter()
+                .flat_map(|c| c.bases.iter().map(move |b| (base_name(b), c.name.as_str())))
+                .collect(),
+            defines: items
+                .iter()
+                .filter(|i| {
+                    matches!(
+                        i.kind,
+                        ItemKind::Class | ItemKind::Trait | ItemKind::TypeAlias
+                    )
+                })
+                .map(|i| i.name.as_str())
+                .collect(),
+            abstractions: items
+                .iter()
+                .filter(|i| matches!(i.kind, ItemKind::Class | ItemKind::Trait))
+                .map(|i| i.name.as_str())
+                .collect(),
         });
     }
     out
@@ -240,6 +268,7 @@ mod tests {
         // Parse now, while the files exist; the model then holds every text it needs.
         let _ = m.rust();
         let _ = m.python();
+        let _ = m.typescript();
         drop(dir);
         m
     }
@@ -328,5 +357,31 @@ mod tests {
             ["contract-anchor", "contract-forbid", "contract-seal"]
         );
         assert_eq!(f[1].location, Location::at("codecs/c.py", 2));
+    }
+
+    #[test]
+    fn typescript_members_are_judged_by_extends_and_implements() {
+        let contract = "[[contract]]\npath = \"src/codecs\"\nwhen_defines = \"MAGIC\"\nmust_impl = \"Codec\"\nforbid = [\"eval(\"]\nsealed = \"Codec\"\n";
+        let m = model(&[
+            ("bonsai.toml", contract),
+            ("package.json", "{\"name\": \"app\"}"),
+            ("src/codecs/codec.ts", "export interface Codec { encode(): void }\n"),
+            ("src/codecs/a.ts", "export const MAGIC = 1;\nexport class A implements Codec { encode() {} }\n"),
+            ("src/codecs/b.ts", "export const MAGIC = 2;\nexport class B extends Base implements Codec { encode() {} }\n"),
+        ]);
+        assert!(evaluate(&m).is_empty(), "{:?}", ids(&evaluate(&m)));
+        let m = model(&[
+            ("bonsai.toml", contract),
+            ("package.json", "{\"name\": \"app\"}"),
+            ("src/codecs/codec.ts", "export interface Kodec {}\n"),
+            (
+                "src/codecs/c.ts",
+                "export const MAGIC = 3;\neval(\"1\");\nexport class C {}\n",
+            ),
+        ]);
+        assert_eq!(
+            ids(&evaluate(&m)),
+            ["contract-anchor", "contract-forbid", "contract-seal"]
+        );
     }
 }
