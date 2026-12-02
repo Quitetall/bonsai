@@ -1,8 +1,9 @@
 //! `[rules]` conformance: dependencies point down the declared layers, files live where they
 //! are used, no dependency cycles (when forbidden), and growth stays bounded.
 //!
-//! Layering, placement and cycles read the file graph from SCIP. Without an index those rules
-//! cannot be judged; the gate then says so with `coverage-unmeasured` instead of passing them.
+//! Layering, placement and cycles read the file dependency graph: SCIP's (every indexed
+//! language) and Python's imports. Without either, those rules cannot be judged; the gate then
+//! says so with `coverage-unmeasured` instead of passing them.
 
 use crate::registry::{
     ABSTRACTION_DEPTH, ABSTRACTION_LAYERS, CONFORMANCE_CYCLE, CONFORMANCE_LAYERING,
@@ -11,7 +12,9 @@ use crate::registry::{
 use bonsai_arch_config::Rules;
 use bonsai_arch_core::{Finding, Location};
 use bonsai_arch_model::RepoModel;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+type Graph = BTreeMap<String, BTreeSet<String>>;
 
 /// Findings for the model's `[rules]` block (none when it has none).
 pub fn evaluate(model: &RepoModel) -> Vec<Finding> {
@@ -22,16 +25,16 @@ pub fn evaluate(model: &RepoModel) -> Vec<Finding> {
     bounded_growth(model, rules, &mut out);
     abstraction_bounds(model, rules, &mut out);
     let needs_graph = !rules.layers.is_empty() || rules.enforce_placement || rules.forbid_cycles;
-    match &model.semantic {
-        Some(semantic) => {
-            layering(model, &semantic.index, rules, &mut out);
-            placement(&semantic.index, rules, &mut out);
-            cycles(&semantic.index, rules, &mut out);
+    match needs_graph.then(|| model.dependency_graph()).flatten() {
+        Some(graph) => {
+            layering(model, &graph.edges, rules, &mut out);
+            placement(&graph.edges, rules, &mut out);
+            cycles(&graph.edges, rules, &mut out);
         }
         None if needs_graph => out.push(
             Finding::new(
                 &COVERAGE_UNMEASURED,
-                "layering, placement and cycle rules are declared but no SCIP index was found, so they were not checked",
+                "layering, placement and cycle rules are declared but there is no dependency graph (no SCIP index, no Python sources), so they were not checked",
                 Location::file("bonsai.toml"),
             )
             .with_fix("generate an index (e.g. `rust-analyzer scip .`) at the repository root or in .bonsai/indexes/"),
@@ -150,16 +153,11 @@ fn layer_of(model: &RepoModel, layers: &[String], file: &str) -> Option<usize> {
     }
 }
 
-fn layering(
-    model: &RepoModel,
-    index: &bonsai_arch_scip::SemanticIndex,
-    rules: &Rules,
-    out: &mut Vec<Finding>,
-) {
+fn layering(model: &RepoModel, deps: &Graph, rules: &Rules, out: &mut Vec<Finding>) {
     if rules.layers.is_empty() {
         return;
     }
-    for (from, tos) in &index.file_deps {
+    for (from, tos) in deps {
         let Some(fi) = layer_of(model, &rules.layers, from) else {
             continue;
         };
@@ -185,11 +183,11 @@ fn layering(
     }
 }
 
-fn placement(index: &bonsai_arch_scip::SemanticIndex, rules: &Rules, out: &mut Vec<Finding>) {
+fn placement(deps: &Graph, rules: &Rules, out: &mut Vec<Finding>) {
     if !rules.enforce_placement {
         return;
     }
-    for m in index.misplacements() {
+    for m in bonsai_arch_scip::misplacements(deps) {
         let current = if m.current_dir.is_empty() {
             "the repo root"
         } else {
@@ -211,11 +209,11 @@ fn placement(index: &bonsai_arch_scip::SemanticIndex, rules: &Rules, out: &mut V
 
 /// Every cycle of the file graph is an error when the repository forbids cycles. Without
 /// `forbid_cycles` the gate says nothing: module cycles inside one Rust crate are legal.
-fn cycles(index: &bonsai_arch_scip::SemanticIndex, rules: &Rules, out: &mut Vec<Finding>) {
+fn cycles(deps: &Graph, rules: &Rules, out: &mut Vec<Finding>) {
     if !rules.forbid_cycles {
         return;
     }
-    for cycle in index.cycles() {
+    for cycle in bonsai_arch_scip::cycles(deps) {
         let (head, rest) = cycle.split_first().expect("a cycle has at least two files");
         out.push(
             Finding::new(
@@ -250,7 +248,10 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, text).unwrap();
         }
-        RepoModel::load(dir.path()).unwrap()
+        let m = RepoModel::load(dir.path()).unwrap();
+        // Parse while the files exist.
+        let _ = (m.rust(), m.python());
+        m
     }
 
     fn ids(findings: &[Finding]) -> Vec<&str> {
@@ -296,5 +297,25 @@ mod tests {
         assert_eq!(layer_of(&m, &layers, "libs/codec/x.rs"), Some(0));
         assert_eq!(layer_of(&m, &layers, "libs/ui/x.rs"), Some(1));
         assert_eq!(layer_of(&m, &layers, "other/x.rs"), None);
+    }
+
+    #[test]
+    fn python_imports_feed_the_graph_rules() {
+        let m = model(&[
+            ("bonsai.toml", "[rules]\nlayers = [\"core\", \"app\"]\nforbid_cycles = true\n\n[[node]]\nid = \"pkg/core\"\nfacets = { layer = \"core\" }\n\n[[node]]\nid = \"pkg/app\"\nfacets = { layer = \"app\" }\n"),
+            ("pyproject.toml", "[project]\nname = \"pkg\"\n"),
+            ("pkg/__init__.py", ""),
+            ("pkg/core/__init__.py", ""),
+            ("pkg/app/__init__.py", ""),
+            ("pkg/core/base.py", "from pkg.app import ui\n"),
+            ("pkg/app/ui.py", "from pkg.core import base\n"),
+        ]);
+        let f = evaluate(&m);
+        assert_eq!(
+            ids(&f),
+            ["conformance-layering", "conformance-cycle"],
+            "{f:?}"
+        );
+        assert_eq!(f[0].location.file, "pkg/core/base.py");
     }
 }
