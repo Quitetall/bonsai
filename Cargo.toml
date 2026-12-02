@@ -12,6 +12,7 @@ members = [
     "crates/bonsai-arch-config",
     "crates/bonsai-arch-lang",
     "crates/bonsai-arch-scip",
+    "crates/bonsai-arch-blueprint",
     "crates/bonsai-arch-model",
     "crates/bonsai-arch-rules",
     "crates/bonsai-arch-engine",
@@ -27,6 +28,7 @@ repository = "https://github.com/Quitetall/bonsai"
 rust-version = "1.97"
 
 [workspace.dependencies]
+blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 ignore = "0.4"
 protobuf = "3"

@@ -254,11 +254,27 @@ dependencies = [
 name = "bonsai-arch"
 version = "0.9.0-alpha.0"
 dependencies = [
+ "bonsai-arch-blueprint",
+ "bonsai-arch-config",
  "bonsai-arch-core",
  "bonsai-arch-engine",
  "bonsai-arch-model",
  "bonsai-arch-rules",
  "clap",
+ "serde_json",
+]
+
+[[package]]
+name = "bonsai-arch-blueprint"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "blake3",
+ "bonsai-arch-config",
+ "bonsai-legacy",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -318,6 +334,7 @@ dependencies = [
 name = "bonsai-arch-rules"
 version = "0.9.0-alpha.0"
 dependencies = [
+ "bonsai-arch-blueprint",
  "bonsai-arch-config",
  "bonsai-arch-core",
  "bonsai-arch-lang",

@@ -22,12 +22,18 @@ struct Cli {
 enum Command {
     /// Fail when the repository breaks its declared architecture.
     Check(cmd::check::Args),
+    /// Author, prove, lock, and scaffold declarative architecture shapes.
+    Blueprint {
+        #[command(subcommand)]
+        action: cmd::blueprint::Action,
+    },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Check(args) => cmd::check::run(&args),
+        Command::Blueprint { action } => cmd::blueprint::run(action),
     };
     match result {
         Ok(code) => code,

@@ -1,0 +1,21 @@
+[package]
+name = "bonsai-arch-blueprint"
+version = "0.9.0-alpha.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Bonsai blueprints: validation, shape digests, evolution, locks, witnesses and contract scaffolds."
+keywords = ["architecture", "blueprint", "contracts"]
+categories = ["development-tools"]
+
+[dependencies]
+blake3 = { workspace = true }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=0.9.0-alpha.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+bonsai-legacy = { path = "../../legacy" }
+tempfile = { workspace = true }
+toml = { workspace = true }
