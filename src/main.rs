@@ -311,7 +311,7 @@ enum Cmd {
         #[arg(long)]
         since: Option<String>,
     },
-    /// Docs plane: run the recursive compose executor (byte-identity gate + recursion).
+    /// Docs plane: run the repository's `[docs] compose` command.
     Docs {
         #[arg(long, default_value = ".")]
         root: PathBuf,
@@ -1334,12 +1334,13 @@ fn cmd_index(root: &Path, scip: Option<&Path>, generate: bool) -> Result<()> {
     Ok(())
 }
 
-/// Run the docs-plane compose executor (a first-class member of the same tree). The docs
-/// are already Bonsai nodes (`plane = docs`); this drives the recursive fold that proves
-/// byte-identity vs the legacy output + the composite-as-child recursion (ADR 0134).
+/// Run the repository's configured docs compose command (`[docs] compose` in bonsai.toml).
 fn cmd_docs(root: &Path) -> Result<()> {
     let cfg = load_or_derive(root)?;
-    let compose = cfg.docs.unwrap_or_default().compose;
+    let Some(docs) = cfg.docs else {
+        anyhow::bail!("no [docs] compose command in bonsai.toml; Bonsai has no built-in composer");
+    };
+    let compose = docs.compose;
     let parts: Vec<&str> = compose.split_whitespace().collect();
     let Some((prog, args)) = parts.split_first() else {
         anyhow::bail!("empty docs.compose command");

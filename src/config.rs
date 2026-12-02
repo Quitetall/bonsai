@@ -112,27 +112,13 @@ pub struct Rules {
     pub allow: Vec<String>,
 }
 
-/// Docs-plane configuration. The docs are first-class nodes in the same tree; this points
-/// Bonsai at the recursive compose executor that folds atoms → parents (the proven
-/// no-regression generalization of the legacy `doc_compose`, ADR 0134).
+/// Docs-plane configuration. The docs are first-class nodes in the same tree; this names
+/// the repository's own command that composes or checks its docs tree.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct DocsCfg {
-    /// Shell command (run at repo root) that composes/checks the docs tree.
-    /// Defaults to `python3 bonsai/docs/compose.py`.
-    #[serde(default = "default_compose")]
+    /// Shell command (run at repo root) that composes/checks the docs tree. Required: Bonsai
+    /// has no built-in docs composer.
     pub compose: String,
-}
-
-impl Default for DocsCfg {
-    fn default() -> Self {
-        DocsCfg {
-            compose: default_compose(),
-        }
-    }
-}
-
-fn default_compose() -> String {
-    "python3 bonsai/docs/compose.py".to_string()
 }
 
 /// Top-level `[bonsai]` settings.
