@@ -18,6 +18,7 @@ members = [
     "crates/bonsai-arch-engine",
     "crates/bonsai-arch-facts",
     "crates/bonsai-arch",
+    "crates/bonsai-github",
     "tests/compat",
 ]
 default-members = ["legacy"]
