@@ -18,6 +18,16 @@ pub enum Category {
     Coverage,
 }
 
+/// What a finding of the rule is about, which decides how diff scoping treats it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Scope {
+    /// One file. Under `--since`/`--staged`, kept only when that file changed.
+    File,
+    /// The repository as a whole (a removed seal, a ratchet, a lock). Always kept: a change
+    /// anywhere can cause it, and its location need not be a changed file.
+    Repo,
+}
+
 /// The stable description of one rule. `id` is part of Bonsai's semver contract.
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub struct RuleMeta {
@@ -28,6 +38,7 @@ pub struct RuleMeta {
     pub category: Category,
     /// The severity a finding gets unless the rule overrides it for one case.
     pub default_severity: Severity,
+    pub scope: Scope,
 }
 
 impl RuleMeta {

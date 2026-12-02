@@ -11,4 +11,4 @@ mod rule;
 
 pub use finding::{Finding, Location, Severity};
 pub use report::Report;
-pub use rule::{Category, RuleMeta};
+pub use rule::{Category, RuleMeta, Scope};
