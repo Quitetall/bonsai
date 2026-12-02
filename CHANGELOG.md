@@ -5,6 +5,35 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-02
+
+The last release of the pre-1.0 implementation, now kept in `legacy/` while the 1.0 crates
+(`bonsai-arch-*`) are built beside it. Output of `check` and `lean` is unchanged.
+
+### Changed
+- **Workspace layout**: the crate moved to `legacy/` (package `bonsai-legacy`, unpublished);
+  `cargo build --release` at the root still produces `target/release/bonsai`. Install with
+  `cargo install --path legacy`.
+- **`bonsai docs` needs a `[docs] compose` command**: the LamQuant-specific built-in composer
+  (`docs/compose.py`) is gone.
+- **Prebuilt binary**: tagged versions publish `bonsai-<tag>-x86_64-unknown-linux-gnu.tar.gz`
+  with its `.sha256`.
+
+### Security
+- Dependencies updated past open RustSec advisories, including the bundled SQLite
+  (RUSTSEC-2026-0459, via rusqlite 0.41) and rustls.
+
+### Fixed
+- The JSON report's key order (`tool`, `version`, `findings`) is now declared rather than
+  inherited from a dependency feature that the update dropped.
+
+### Known defects (fixed in 1.0)
+- `check --since` drops `contract-seal` findings.
+- Blueprint witness output is printed into `check --format json` output.
+- `lean --save` deletes `_note` keys from `bonsai.lean.json`.
+
+## [0.2.0] — 2026-12-02
+
 ### Added — GitHub compliance
 - **GitHub compliance profiles**: `bonsai github init/check/plan/apply/doctor` establish and
   verify `standard-v1`: protected default branch, one review, strict Bonsai check, no bypass,
