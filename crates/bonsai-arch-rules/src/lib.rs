@@ -1,6 +1,8 @@
 //! Bonsai's rules. [`registry`] lists every rule id; each other module evaluates one family
 //! of rules over a [`RepoModel`](bonsai_arch_model::RepoModel).
 
+/// `[rules]` conformance.
+pub mod conformance;
 /// `[[contract]]` rules.
 pub mod contracts;
 /// Every registered rule.
@@ -13,5 +15,7 @@ use bonsai_arch_model::RepoModel;
 
 /// Every finding the `check` gate considers, before allow-lists and diff scoping.
 pub fn gate(model: &RepoModel) -> Vec<Finding> {
-    contracts::evaluate(model)
+    let mut out = contracts::evaluate(model);
+    out.extend(conformance::evaluate(model));
+    out
 }
