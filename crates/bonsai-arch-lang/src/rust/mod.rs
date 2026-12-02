@@ -25,6 +25,7 @@ pub struct RustFile {
     /// Every module path (from its crate root) that this file defines. A file shared by
     /// several targets (a `tests/common/mod.rs`) has one path per target.
     pub module_paths: Vec<Vec<String>>,
+    pub text: Arc<str>,
     pub parsed: Arc<ParsedFile>,
 }
 
@@ -60,11 +61,20 @@ impl RustProject {
     pub fn load_with(files: &[String], read: &dyn Fn(&str) -> Option<String>) -> Self {
         let packages = packages::discover(files, read);
         let set: BTreeSet<String> = files.iter().cloned().collect();
+        let texts: BTreeMap<String, Arc<str>> = files
+            .iter()
+            .filter(|f| f.ends_with(".rs"))
+            .filter_map(|f| Some((f.clone(), Arc::<str>::from(read(f)?))))
+            .collect();
         let mut cache: BTreeMap<String, Option<Arc<ParsedFile>>> = BTreeMap::new();
         let mut parsed = |rel: &str| {
             cache
                 .entry(rel.to_string())
-                .or_insert_with(|| read(rel).map(|text| Arc::new(syntax::parse(&text, false))))
+                .or_insert_with(|| {
+                    texts
+                        .get(rel)
+                        .map(|text| Arc::new(syntax::parse(text, false)))
+                })
                 .clone()
         };
 
@@ -111,12 +121,7 @@ impl RustProject {
             let Some(parsed_file) = parsed(rel) else {
                 continue;
             };
-            let parsed_file = if role == FileRole::Test {
-                // Re-parse so every item carries the test flag, as rules expect.
-                Arc::new(syntax::parse(&read(rel).unwrap_or_default(), true))
-            } else {
-                parsed_file
-            };
+            let text = texts[rel].clone();
             let package = packages
                 .iter()
                 .enumerate()
@@ -130,6 +135,7 @@ impl RustProject {
                     package,
                     role,
                     module_paths: paths.remove(rel).unwrap_or_default(),
+                    text,
                     parsed: parsed_file,
                 },
             );

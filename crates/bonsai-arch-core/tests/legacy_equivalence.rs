@@ -1,7 +1,7 @@
 //! The renderers must print exactly what Bonsai 0.1 printed for the same findings.
 
 use bonsai::finding as legacy;
-use bonsai_arch_core::{Category, Finding, Location, Report, RuleMeta, Severity};
+use bonsai_arch_core::{Category, Finding, Location, Report, RuleMeta, Scope, Severity};
 
 macro_rules! rule {
     ($name:ident, $id:literal, $summary:literal) => {
@@ -10,6 +10,7 @@ macro_rules! rule {
             summary: $summary,
             category: Category::Leanness,
             default_severity: Severity::Warning,
+            scope: Scope::File,
         };
     };
 }

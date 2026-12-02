@@ -251,6 +251,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bonsai-arch"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "bonsai-arch-core",
+ "bonsai-arch-engine",
+ "bonsai-arch-model",
+ "bonsai-arch-rules",
+ "clap",
+]
+
+[[package]]
 name = "bonsai-arch-config"
 version = "0.9.0-alpha.0"
 dependencies = [
@@ -272,6 +283,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bonsai-arch-engine"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "bonsai-arch-core",
+ "bonsai-arch-model",
+ "bonsai-arch-rules",
+ "tempfile",
+]
+
+[[package]]
 name = "bonsai-arch-lang"
 version = "0.9.0-alpha.0"
 dependencies = [
@@ -281,6 +302,26 @@ dependencies = [
  "toml",
  "tree-sitter",
  "tree-sitter-rust",
+]
+
+[[package]]
+name = "bonsai-arch-model"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "bonsai-arch-config",
+ "bonsai-arch-lang",
+ "tempfile",
+]
+
+[[package]]
+name = "bonsai-arch-rules"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "bonsai-arch-config",
+ "bonsai-arch-core",
+ "bonsai-arch-lang",
+ "bonsai-arch-model",
+ "tempfile",
 ]
 
 [[package]]
