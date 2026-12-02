@@ -1,6 +1,10 @@
 //! The repository as every rule sees it: its configuration, its file list and the syntax
 //! facts for each language, loaded once per run.
 
+/// Deriving `bonsai.toml` from the directory layout.
+pub mod derive;
+/// The Python to Rust FFI boundary.
+pub mod ffi;
 /// The leanness measurement.
 pub mod lean;
 /// The content scan behind it.

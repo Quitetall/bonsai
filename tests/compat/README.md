@@ -8,6 +8,7 @@ harness passes against it.
 |---|---|---|
 | `tests/openwarrant.rs` | OpenWarrant `war bonsai check` | `--version` format; `check --format json` layout, finding shape (its `valid_finding`), rule ids, exit 1 exactly on an error finding, `--since` scoping |
 | `tests/katana.rs` | Katana `bonsai.rs`, `oracle.rs` | Its exact command strings: graph refresh with a fresh SCIP index, BQL `IMPACT`/`DEPENDENCIES`, `check --root .` |
+| `tests/port_commands.rs` | the 1.0 CLI (`bonsai-next`) | `init`, `tree`, `stat`, `docs`, `ffi`, `index`, `hook`, `diff`, `apply` run through legacy and `bonsai-next` on the same fixtures: identical stdout and exit code (`BONSAI_NEXT_BIN` selects the 1.0 binary) |
 | `tests/lamquant.rs` | LamQuant CI and pre-commit hook | Its `bonsai.toml` shape, `bonsai.lean.json` with `_note` keys, a locked blueprint (lock schema 2) |
 
 ## Running

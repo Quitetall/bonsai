@@ -33,6 +33,24 @@ enum Command {
         #[command(subcommand)]
         action: cmd::blueprint::Action,
     },
+    /// Generate `bonsai.toml` by deriving the directory capability tree.
+    Init(cmd::init::Args),
+    /// Render the annotated capability tree.
+    Tree(cmd::tree::Args),
+    /// Print subtree rollups: file counts and a relative complexity score.
+    Stat(cmd::stat::Args),
+    /// Run the repository's `[docs] compose` command.
+    Docs(cmd::docs::Args),
+    /// Stitch the Python and Rust FFI boundary (PyO3 exports to Python imports).
+    Ffi(cmd::ffi::Args),
+    /// Print statistics of the repository's SCIP indexes.
+    Index(cmd::index::Args),
+    /// Install, inspect or remove the automatic pre-commit gate.
+    Hook(cmd::hook::Args),
+    /// Deprecated: a dry-run `move`.
+    Diff(cmd::alias::DiffArgs),
+    /// Deprecated: `move` (dry run unless `--write`).
+    Apply(cmd::alias::ApplyArgs),
     /// Build and query immutable, provenance-bearing repository fact snapshots.
     Graph {
         #[arg(long, default_value = ".")]
@@ -49,6 +67,15 @@ fn main() -> ExitCode {
         Command::Move(args) => cmd::mv::run(&args),
         Command::Place(args) => cmd::place::run(&args),
         Command::Tidy(args) => cmd::tidy::run(&args),
+        Command::Init(args) => cmd::init::run(&args),
+        Command::Tree(args) => cmd::tree::run(&args),
+        Command::Stat(args) => cmd::stat::run(&args),
+        Command::Docs(args) => cmd::docs::run(&args),
+        Command::Ffi(args) => cmd::ffi::run(&args),
+        Command::Index(args) => cmd::index::run(&args),
+        Command::Hook(args) => cmd::hook::run(&args),
+        Command::Diff(args) => cmd::alias::diff(args),
+        Command::Apply(args) => cmd::alias::apply(args),
         Command::Blueprint { action } => cmd::blueprint::run(action),
         Command::Graph { root, action } => {
             cmd::graph::run(&root, action).map(|()| ExitCode::SUCCESS)

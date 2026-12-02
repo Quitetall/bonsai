@@ -32,6 +32,19 @@ pub fn bonsai_bin() -> PathBuf {
     if let Some(path) = std::env::var_os("BONSAI_BIN") {
         return PathBuf::from(path);
     }
+    sibling_bin("bonsai")
+}
+
+/// The 1.0 CLI (`bonsai-next`): `BONSAI_NEXT_BIN`, else the one built beside `bonsai`.
+pub fn next_bin() -> PathBuf {
+    if let Some(path) = std::env::var_os("BONSAI_NEXT_BIN") {
+        return PathBuf::from(path);
+    }
+    sibling_bin("bonsai-next")
+}
+
+/// The workspace binary `name` for the profile this test was built with.
+fn sibling_bin(name: &str) -> PathBuf {
     // The test executable lives in <dir>/<profile>/deps/. With a cargo `build-dir`, <dir> is
     // not the target directory, so take only the profile name from it.
     let exe = std::env::current_exe().expect("test executable path");
@@ -40,7 +53,7 @@ pub fn bonsai_bin() -> PathBuf {
         .and_then(Path::parent)
         .expect("test executable sits in <dir>/<profile>/deps");
     let profile = profile_dir.file_name().expect("profile directory name");
-    let name = format!("bonsai{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let target_dir = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
@@ -54,7 +67,7 @@ pub fn bonsai_bin() -> PathBuf {
         .cloned()
         .unwrap_or_else(|| {
             panic!(
-                "no bonsai binary at {candidates:?}: run `cargo test --workspace`, or set BONSAI_BIN"
+                "no {name} binary at {candidates:?}: run `cargo test --workspace`, or set BONSAI_BIN / BONSAI_NEXT_BIN"
             )
         })
 }
@@ -199,7 +212,12 @@ impl Repo {
 
     /// Runs `bonsai <args>` with the repository as the working directory.
     pub fn bonsai(&self, args: &[&str]) -> Run {
-        let out = Command::new(bonsai_bin())
+        self.run_bin(&bonsai_bin(), args)
+    }
+
+    /// Runs the binary `bin` with the repository as the working directory.
+    pub fn run_bin(&self, bin: &Path, args: &[&str]) -> Run {
+        let out = Command::new(bin)
             .args(args)
             .current_dir(self.path())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")

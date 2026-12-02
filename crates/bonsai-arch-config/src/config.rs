@@ -197,6 +197,24 @@ impl ConfigFile {
         Ok(ConfigFile { config, document })
     }
 
+    /// A file holding `config`, serialized as Bonsai 0.1 wrote `bonsai.toml` (pretty TOML).
+    /// `path` is used in error messages only.
+    pub fn from_config(path: &Path, config: Config) -> Result<Self> {
+        let text = toml::to_string_pretty(&config).map_err(|e| Error::parse(path, e))?;
+        let document = text
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|e| Error::parse(path, e))?;
+        Ok(ConfigFile { config, document })
+    }
+
+    /// Writes [`to_text`](Self::to_text) to `path`.
+    pub fn write(&self, path: &Path) -> Result<()> {
+        std::fs::write(path, self.to_text()).map_err(|source| Error::Io {
+            path: path.to_path_buf(),
+            source,
+        })
+    }
+
     /// The file as it should be written back. Unchanged input round-trips byte for byte.
     pub fn to_text(&self) -> String {
         self.document.to_string()
@@ -205,5 +223,20 @@ impl ConfigFile {
     /// The lossless document, for edits that must keep comments and layout.
     pub fn document(&self) -> &toml_edit::DocumentMut {
         &self.document
+    }
+}
+
+#[cfg(test)]
+mod from_config_tests {
+    use super::*;
+
+    #[test]
+    fn a_serialized_config_parses_back_and_round_trips_its_text() {
+        let config = Config::parse("[[node]]\nid = \"src\"\n").unwrap();
+        let file = ConfigFile::from_config(Path::new("bonsai.toml"), config.clone()).unwrap();
+        let text = file.to_text();
+        let again = ConfigFile::parse_at(Path::new("bonsai.toml"), &text).unwrap();
+        assert_eq!(again.config, config);
+        assert_eq!(again.to_text(), text);
     }
 }

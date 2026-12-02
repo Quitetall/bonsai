@@ -38,6 +38,21 @@ pub struct Args {
     format: OutFormat,
 }
 
+impl Args {
+    /// The arguments `bonsai diff` and `bonsai apply` stand for.
+    pub fn alias(from: String, to: String, root: PathBuf, write: bool) -> Args {
+        Args {
+            from,
+            to,
+            root,
+            write,
+            verify: None,
+            allow_api_change: false,
+            format: OutFormat::Text,
+        }
+    }
+}
+
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_signal(_: libc::c_int) {
