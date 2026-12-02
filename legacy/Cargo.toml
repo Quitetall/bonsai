@@ -2,7 +2,7 @@
 # crates in `crates/` take it over. Not published; removed in 1.1.
 [package]
 name = "bonsai-legacy"
-version = "0.1.0"
+version = "0.3.0"
 edition.workspace = true
 publish = false
 description = "A local-first repository digital twin: declarative architecture locks, typed fact snapshots, impact queries, and structural conformance."
