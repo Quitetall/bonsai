@@ -6,7 +6,7 @@
 
 use bonsai_compat::{legacy_bin, next_bin, Repo, Run};
 
-/// Two copies of one repository: the legacy binary runs in the first, `bonsai-next` in the
+/// Two copies of one repository: the legacy binary runs in the first, the 1.0 CLI in the
 /// second.
 fn pair(setup: impl Fn(&Repo)) -> (Repo, Repo) {
     let (a, b) = (Repo::new(), Repo::new());

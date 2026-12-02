@@ -1,6 +1,6 @@
 [package]
 name = "bonsai-github"
-version = "0.9.0-alpha.0"
+version = "1.0.0-rc.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -21,7 +21,7 @@ path = "src/lib.rs"
 
 [dependencies]
 anyhow = "1"
-bonsai-arch-config = { path = "../bonsai-arch-config", version = "=0.9.0-alpha.0" }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=1.0.0-rc.1" }
 clap = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { workspace = true }

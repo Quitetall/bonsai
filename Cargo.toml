@@ -1,9 +1,9 @@
 # Bonsai: an architecture gate and safe-refactoring tool for production repositories.
 #
-# The 1.0 rewrite is built in `crates/` beside the current implementation, which lives in
-# `legacy/` until the new CLI takes over the `bonsai` binary. `cargo build --release` at
-# this root must always produce `target/release/bonsai`: consumers build pinned revisions
-# of this repository and run that path.
+# Bonsai 1.0 lives in `crates/`; `crates/bonsai-arch` builds the `bonsai` binary. The pre-1.0
+# implementation stays in `legacy/` (binary `bonsai-legacy`) for equivalence tests until 1.1.
+# `cargo build --release` at this root must always produce `target/release/bonsai`:
+# consumers build pinned revisions of this repository and run that path.
 [workspace]
 resolver = "2"
 members = [
@@ -22,7 +22,7 @@ members = [
     "crates/bonsai-github",
     "tests/compat",
 ]
-default-members = ["legacy"]
+default-members = ["crates/bonsai-arch"]
 
 [workspace.package]
 edition = "2021"

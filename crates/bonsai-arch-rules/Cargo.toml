@@ -1,6 +1,6 @@
 [package]
 name = "bonsai-arch-rules"
-version = "0.9.0-alpha.0"
+version = "1.0.0-rc.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -10,12 +10,12 @@ keywords = ["architecture", "lint", "static-analysis"]
 categories = ["development-tools"]
 
 [dependencies]
-bonsai-arch-blueprint = { path = "../bonsai-arch-blueprint", version = "=0.9.0-alpha.0" }
-bonsai-arch-config = { path = "../bonsai-arch-config", version = "=0.9.0-alpha.0" }
-bonsai-arch-core = { path = "../bonsai-arch-core", version = "=0.9.0-alpha.0" }
-bonsai-arch-lang = { path = "../bonsai-arch-lang", version = "=0.9.0-alpha.0" }
-bonsai-arch-model = { path = "../bonsai-arch-model", version = "=0.9.0-alpha.0" }
-bonsai-arch-scip = { path = "../bonsai-arch-scip", version = "=0.9.0-alpha.0" }
+bonsai-arch-blueprint = { path = "../bonsai-arch-blueprint", version = "=1.0.0-rc.1" }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=1.0.0-rc.1" }
+bonsai-arch-core = { path = "../bonsai-arch-core", version = "=1.0.0-rc.1" }
+bonsai-arch-lang = { path = "../bonsai-arch-lang", version = "=1.0.0-rc.1" }
+bonsai-arch-model = { path = "../bonsai-arch-model", version = "=1.0.0-rc.1" }
+bonsai-arch-scip = { path = "../bonsai-arch-scip", version = "=1.0.0-rc.1" }
 
 [dev-dependencies]
 bonsai-legacy = { path = "../../legacy" }

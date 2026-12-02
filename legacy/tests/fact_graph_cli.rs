@@ -31,7 +31,7 @@ to = "input"
     )
     .unwrap();
 
-    assert!(Command::new(env!("CARGO_BIN_EXE_bonsai"))
+    assert!(Command::new(env!("CARGO_BIN_EXE_bonsai-legacy"))
         .args(["graph", "snapshot", "--db"])
         .arg(&db)
         .args(["--blueprint"])
@@ -39,7 +39,7 @@ to = "input"
         .status()
         .unwrap()
         .success());
-    let output = Command::new(env!("CARGO_BIN_EXE_bonsai"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bonsai-legacy"))
         .args(["graph", "query", "--db"])
         .arg(&db)
         .args([
@@ -54,7 +54,7 @@ to = "input"
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["entities"][0], "pipeline.v1#slot/ingest");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_bonsai"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bonsai-legacy"))
         .args(["graph", "graphql", "--db"])
         .arg(&db)
         .args([
@@ -90,7 +90,7 @@ id = "ingest"
     )
     .unwrap();
 
-    assert!(Command::new(env!("CARGO_BIN_EXE_bonsai"))
+    assert!(Command::new(env!("CARGO_BIN_EXE_bonsai-legacy"))
         .args(["graph", "--root"])
         .arg(dir.path())
         .args(["snapshot", "--discover"])
@@ -118,7 +118,7 @@ fn current_snapshot_fails_closed_on_a_stale_scip_index() {
         .status()
         .unwrap()
         .success());
-    let output = Command::new(env!("CARGO_BIN_EXE_bonsai"))
+    let output = Command::new(env!("CARGO_BIN_EXE_bonsai-legacy"))
         .args(["graph", "--root"])
         .arg(dir.path())
         .args(["snapshot", "--discover", "--require-fresh-scip"])

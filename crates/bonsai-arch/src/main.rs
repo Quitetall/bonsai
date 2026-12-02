@@ -1,4 +1,4 @@
-//! The `bonsai` command line (built as `bonsai-next` until the 1.0 switch). Each command
+//! The `bonsai` command line. Each command
 //! lives in `cmd/`; this file only parses arguments and maps results to exit codes:
 //! 0 clean, 1 an error finding, 2 Bonsai could not run.
 

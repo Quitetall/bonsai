@@ -1,4 +1,4 @@
-//! `bonsai-next lean` end to end: output formats, `--save` and `migrate`.
+//! `bonsai lean` end to end: output formats, `--save` and `migrate`.
 
 use std::path::Path;
 use std::process::Command;
@@ -14,7 +14,7 @@ fn repo(files: &[(&str, &str)]) -> tempfile::TempDir {
 }
 
 fn lean(root: &Path, args: &[&str]) -> (String, String, i32) {
-    let out = Command::new(env!("CARGO_BIN_EXE_bonsai-next"))
+    let out = Command::new(env!("CARGO_BIN_EXE_bonsai"))
         .arg("lean")
         .args(args)
         .arg("--root")

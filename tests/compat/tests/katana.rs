@@ -16,7 +16,7 @@ fn query(bql: &str) -> String {
 }
 
 /// Runs a Katana command string through `sh -c`, with `bonsai` on PATH resolving to the
-/// binary under test (linked under that name, so a `bonsai-next` build works too).
+/// binary under test (linked under that name, so any build of it works).
 /// Returns (exit code, stdout, stderr).
 fn sh(repo: &Repo, command: &str) -> (Option<i32>, String, String) {
     let shim = tempfile::tempdir().expect("shim dir");

@@ -8,14 +8,14 @@ harness passes against it.
 |---|---|---|
 | `tests/openwarrant.rs` | OpenWarrant `war bonsai check` | `--version` format; `check --format json` layout, finding shape (its `valid_finding`), rule ids, exit 1 exactly on an error finding, `--since` scoping |
 | `tests/katana.rs` | Katana `bonsai.rs`, `oracle.rs` | Its exact command strings: graph refresh with a fresh SCIP index, BQL `IMPACT`/`DEPENDENCIES`, `check --root .` |
-| `tests/port_commands.rs` | the 1.0 CLI (`bonsai-next`) | `init`, `tree`, `stat`, `docs`, `ffi`, `index`, `hook`, `diff`, `apply` run through legacy and `bonsai-next` on the same fixtures: identical stdout and exit code (`BONSAI_NEXT_BIN` selects the 1.0 binary) |
+| `tests/port_commands.rs` | the 1.0 CLI against legacy | `init`, `tree`, `stat`, `docs`, `ffi`, `index`, `hook`, `diff`, `apply` run through legacy and `bonsai-next` on the same fixtures: identical stdout and exit code (`BONSAI_NEXT_BIN` selects the 1.0 binary) |
 | `tests/lamquant.rs` | LamQuant CI and pre-commit hook | Its `bonsai.toml` shape, `bonsai.lean.json` with `_note` keys, a locked blueprint (lock schema 2) |
 
 ## Running
 
 ```sh
-cargo test --workspace                       # judges legacy/, the current `bonsai`
-BONSAI_BIN=path/to/bonsai BONSAI_COMPAT_TARGET=next cargo test -p bonsai-compat
+cargo test --workspace                       # judges the 1.0 `bonsai`
+BONSAI_BIN=target/debug/bonsai-legacy BONSAI_COMPAT_TARGET=legacy cargo test -p bonsai-compat
 ```
 
 `BONSAI_COMPAT_TARGET` names the implementation under test. A few tests pin a known legacy
@@ -28,8 +28,8 @@ exists, so the test proves it is real; on `next` they assert the fix.
 | `forbidden_cycle_is_reported_as_conformance_cycle` | cycles are emitted as `structure-cycle`, so OpenWarrant's `conformance-cycle` never fires |
 | `witness_output_stays_out_of_the_json_report` | #16: witness stdout lands in the JSON report |
 
-`blueprint-contract`, the one OpenWarrant id with no planted case yet, is pinned when the 1.0
-rule registry lands (M4).
+`blueprint-contract`, the one OpenWarrant id with no planted case here, is registered in the
+1.0 rule registry and emitted for failing witnesses and broken bindings.
 
 ## Fixtures
 
@@ -37,5 +37,5 @@ rule registry lands (M4).
 `index.scip` from `rust-analyzer scip .`. Regenerate the index after editing its sources.
 
 `tests/port_commands.rs` always compares the legacy binary (`BONSAI_LEGACY_BIN`, default the
-workspace `bonsai`) with the 1.0 CLI (`BONSAI_NEXT_BIN`, default `bonsai-next`); `BONSAI_BIN` does
+workspace `bonsai-legacy`) with the 1.0 CLI (`BONSAI_NEXT_BIN`, default `bonsai`); `BONSAI_BIN` does
 not affect it.

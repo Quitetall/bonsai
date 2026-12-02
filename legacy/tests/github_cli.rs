@@ -3,7 +3,7 @@ use std::process::Command;
 use tempfile::tempdir;
 
 fn bonsai() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_bonsai"))
+    Command::new(env!("CARGO_BIN_EXE_bonsai-legacy"))
 }
 
 #[test]

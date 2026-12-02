@@ -60,7 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
 
       - name: Build
-        run: cargo build --locked --release --target ${{ matrix.target }} -p bonsai-legacy
+        run: cargo build --locked --release --target ${{ matrix.target }} -p bonsai-arch
 
       # The tag names the version the binary reports, or the release would
       # publish one number under another.
