@@ -2,11 +2,14 @@
 //! each belongs to, how modules resolve, and the items (functions, types, modules…) in each
 //! file, read from syntax trees rather than text lines.
 //!
-//! Languages plug in as adapters; Rust is the first ([`rust`]). Everything a rule needs to
+//! Languages plug in as adapters; Rust ([`rust`]) and Python ([`python`]) are in. Everything a rule needs to
 //! know about a language (test spans, visibility, attached docs, module wiring) is decided
 //! here, once, so rules never re-derive it from source text.
 
 mod item;
+/// The Python adapter: projects and import roots, module and import resolution, file roles and
+/// items read from tree-sitter-python syntax trees.
+pub mod python;
 /// The Rust adapter.
 pub mod rust;
 /// The repository file list.
