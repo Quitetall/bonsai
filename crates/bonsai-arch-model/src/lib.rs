@@ -18,6 +18,7 @@ use bonsai_arch_lang::rust::RustProject;
 use bonsai_arch_lang::walk;
 use bonsai_arch_scip::SemanticIndex;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// A loaded repository.
 #[derive(Debug, Clone)]
@@ -28,7 +29,8 @@ pub struct RepoModel {
     pub configured: bool,
     /// Every walked file, repository-relative and sorted.
     pub files: Vec<String>,
-    pub rust: RustProject,
+    /// Parsed on first use: only some rules need syntax.
+    rust: OnceLock<RustProject>,
     /// Facts from the repository's SCIP indexes, when it has any.
     pub semantic: Option<Semantic>,
 }
@@ -59,6 +61,12 @@ impl std::fmt::Display for LoadError {
 impl std::error::Error for LoadError {}
 
 impl RepoModel {
+    /// The Rust view of the repository, parsed on first call.
+    pub fn rust(&self) -> &RustProject {
+        self.rust
+            .get_or_init(|| RustProject::load(&self.root, &self.files))
+    }
+
     /// The capability tree: the declared nodes and every file, with a node per directory
     /// when the repository has no `bonsai.toml`.
     pub fn capability_tree(&self) -> Tree {
@@ -87,7 +95,6 @@ impl RepoModel {
             (Config::default(), false)
         };
         let files = walk::files(root, &config.bonsai.skip);
-        let rust = RustProject::load(root, &files);
         let indexes = bonsai_arch_scip::discover(root);
         let semantic = if indexes.is_empty() {
             None
@@ -100,7 +107,7 @@ impl RepoModel {
             config,
             configured,
             files,
-            rust,
+            rust: OnceLock::new(),
             semantic,
         })
     }
@@ -123,6 +130,6 @@ mod tests {
         let m = RepoModel::load(root).unwrap();
         assert!(m.configured);
         assert_eq!(m.files, ["Cargo.toml", "bonsai.toml", "src/lib.rs"]);
-        assert_eq!(m.rust.packages.len(), 1);
+        assert_eq!(m.rust().packages.len(), 1);
     }
 }
