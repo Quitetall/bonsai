@@ -1,0 +1,31 @@
+[package]
+name = "bonsai-arch-facts"
+version = "0.9.0-alpha.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Bonsai's fact graph: content-addressed snapshots, BQL queries and a GraphQL projection."
+keywords = ["architecture", "knowledge-graph", "sqlite", "static-analysis"]
+categories = ["development-tools"]
+
+[features]
+default = ["graphql"]
+# The read-only GraphQL projection. The fact model, store and BQL build without it.
+graphql = ["dep:async-graphql", "dep:futures"]
+
+[dependencies]
+async-graphql = { workspace = true, optional = true }
+blake3 = { workspace = true }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=0.9.0-alpha.0" }
+bonsai-arch-scip = { path = "../bonsai-arch-scip", version = "=0.9.0-alpha.0" }
+futures = { workspace = true, optional = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+# Key order in a GraphQL response is part of its output; legacy kept it, so does this.
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+bonsai-legacy = { path = "../../legacy" }
+tempfile = { workspace = true }
+toml = { workspace = true }

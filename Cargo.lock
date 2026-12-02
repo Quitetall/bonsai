@@ -254,12 +254,15 @@ dependencies = [
 name = "bonsai-arch"
 version = "0.9.0-alpha.0"
 dependencies = [
+ "blake3",
  "bonsai-arch-blueprint",
  "bonsai-arch-config",
  "bonsai-arch-core",
  "bonsai-arch-engine",
+ "bonsai-arch-facts",
  "bonsai-arch-model",
  "bonsai-arch-rules",
+ "bonsai-arch-scip",
  "clap",
  "serde_json",
 ]
@@ -307,6 +310,23 @@ dependencies = [
  "bonsai-arch-model",
  "bonsai-arch-rules",
  "tempfile",
+]
+
+[[package]]
+name = "bonsai-arch-facts"
+version = "0.9.0-alpha.0"
+dependencies = [
+ "async-graphql",
+ "blake3",
+ "bonsai-arch-config",
+ "bonsai-arch-scip",
+ "bonsai-legacy",
+ "futures",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
