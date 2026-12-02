@@ -2,8 +2,8 @@
 //! each belongs to, how modules resolve, and the items (functions, types, modules…) in each
 //! file, read from syntax trees rather than text lines.
 //!
-//! Languages plug in as adapters; Rust ([`rust`]) and Python ([`python`]) are in. Everything a rule needs to
-//! know about a language (test spans, visibility, attached docs, module wiring) is decided
+//! Languages plug in as adapters; Rust ([`rust`]), Python ([`python`]) and
+//! TypeScript/JavaScript ([`typescript`]) are in. Everything a rule needs to know about a language (test spans, visibility, attached docs, module wiring) is decided
 //! here, once, so rules never re-derive it from source text.
 
 mod item;
@@ -12,6 +12,10 @@ mod item;
 pub mod python;
 /// The Rust adapter.
 pub mod rust;
+/// The TypeScript and JavaScript adapter: npm packages and tsconfig options, import resolution
+/// (`paths`, workspace packages, `exports`), file roles and items read from tree-sitter-typescript
+/// syntax trees.
+pub mod typescript;
 /// The repository file list.
 pub mod walk;
 
