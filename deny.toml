@@ -1,0 +1,39 @@
+# cargo-deny policy (run in CI: `cargo deny check`).
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+# The analysis crates stay offline. Only the legacy binary (until 1.1) and bonsai-github
+# may pull in an HTTP client.
+deny = [
+    { crate = "reqwest", wrappers = ["bonsai-legacy", "bonsai-github"] },
+    { crate = "hyper", wrappers = ["reqwest", "hyper-util", "hyper-rustls"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
