@@ -4,10 +4,15 @@
 //! [`finalize_report`]. A rule ending in `-unknown` means the control could not be observed
 //! and is never treated as compliance.
 
+/// Actions permissions and pinning checks.
 pub mod actions;
+/// Managed-file and policy drift checks.
 pub mod local;
+/// Repository settings checks.
 pub mod repository;
+/// Branch ruleset checks.
 pub mod rulesets;
+/// Secret scanning and push protection checks.
 pub mod security;
 
 use crate::observation::Observation;

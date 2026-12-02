@@ -18,13 +18,23 @@
 //! | [`output`] | text and JSON rendering |
 //! | [`cli`] | the `bonsai-github` command line |
 
+/// Compliance checks, one module per family.
 pub mod checks;
+/// The `bonsai-github` command line.
 pub mod cli;
+/// The GitHub REST client (the only network code).
 pub mod client;
+/// Managed files and the workflow template.
 pub mod managed;
+/// What was observed about a repository.
 pub mod observation;
+/// Text and JSON rendering of reports.
 pub mod output;
+/// Parsing GitHub API responses.
 pub mod parse;
+/// Compliance profiles and the `[github]` policy.
 pub mod profile;
+/// Compliance reports.
 pub mod report;
+/// The standard branch ruleset.
 pub mod standard_ruleset;
