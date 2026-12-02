@@ -13,6 +13,7 @@ pub enum Error {
     },
 }
 
+/// The result of loading one of Bonsai's files.
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {

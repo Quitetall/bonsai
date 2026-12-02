@@ -9,6 +9,7 @@ use std::path::Path;
 /// The lock schema this version reads and writes.
 pub const LOCK_SCHEMA_VERSION: u32 = 2;
 
+/// A blueprint file: one logical shape and the code bound to it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Blueprint {
     #[serde(rename = "blueprint")]
@@ -27,6 +28,7 @@ pub struct Blueprint {
     pub witnesses: Vec<Witness>,
 }
 
+/// `[blueprint]`: identity and lifecycle of the shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlueprintMeta {
     pub id: String,
@@ -38,6 +40,7 @@ pub struct BlueprintMeta {
     pub supersedes: Option<String>,
 }
 
+/// Only a `Locked` shape can be frozen into a lock file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lifecycle {
@@ -73,6 +76,7 @@ pub struct Port {
     pub compatibility: CompatibilityPolicy,
 }
 
+/// Whether data enters or leaves a slot through the port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
@@ -80,6 +84,7 @@ pub enum Direction {
     Output,
 }
 
+/// How a port's schema may change: freely (`internal`), by version, or never (`permanent`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CompatibilityPolicy {
@@ -111,6 +116,7 @@ pub struct Implementation {
     pub variant_of: Option<String>,
 }
 
+/// Code that converts between two port schemas, with the witnesses that prove it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompatibilityAdapter {
     pub id: String,
@@ -134,6 +140,7 @@ pub struct Witness {
     pub covers: Vec<String>,
 }
 
+/// What kind of evidence a witness command produces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum WitnessKind {
