@@ -14,6 +14,7 @@ bonsai-arch-config = { path = "../bonsai-arch-config", version = "=0.9.0-alpha.0
 bonsai-arch-core = { path = "../bonsai-arch-core", version = "=0.9.0-alpha.0" }
 bonsai-arch-lang = { path = "../bonsai-arch-lang", version = "=0.9.0-alpha.0" }
 bonsai-arch-model = { path = "../bonsai-arch-model", version = "=0.9.0-alpha.0" }
+bonsai-arch-scip = { path = "../bonsai-arch-scip", version = "=0.9.0-alpha.0" }
 
 [dev-dependencies]
 tempfile = { workspace = true }
