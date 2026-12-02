@@ -32,11 +32,37 @@ impl Analysis {
     }
 }
 
+/// Why a `check` could not run.
+#[derive(Debug)]
+pub enum CheckError {
+    /// The diff scope could not be resolved.
+    Scope(ScopeError),
+    /// A file a rule needs (`bonsai.lean.json`) could not be read.
+    Rules(bonsai_arch_config::Error),
+}
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CheckError::Scope(e) => std::fmt::Display::fmt(e, f),
+            CheckError::Rules(e) => std::fmt::Display::fmt(e, f),
+        }
+    }
+}
+
+impl std::error::Error for CheckError {}
+
+impl From<ScopeError> for CheckError {
+    fn from(e: ScopeError) -> Self {
+        CheckError::Scope(e)
+    }
+}
+
 /// Runs the gate rules and applies exemptions and `scope`.
-pub fn check(model: &RepoModel, scope: &DiffScope) -> Result<Analysis, ScopeError> {
+pub fn check(model: &RepoModel, scope: &DiffScope) -> Result<Analysis, CheckError> {
     // Resolve the scope first: a bad ref must fail before any work is reported.
     let changed = changed_files(&model.root, scope)?;
-    let mut findings = bonsai_arch_rules::gate(model);
+    let mut findings = bonsai_arch_rules::gate(model).map_err(CheckError::Rules)?;
 
     let allow = model
         .config

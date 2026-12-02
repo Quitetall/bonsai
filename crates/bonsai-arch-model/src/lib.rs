@@ -1,6 +1,18 @@
 //! The repository as every rule sees it: its configuration, its file list and the syntax
 //! facts for each language, loaded once per run.
 
+/// The leanness measurement.
+pub mod lean;
+/// The content scan behind it.
+pub mod scan;
+/// The capability tree and its invariants.
+pub mod tree;
+mod tree_build;
+
+pub use lean::{DupGroup, LeanReport};
+pub use scan::Scan;
+pub use tree::{Kind, Node, NodeId, Tree};
+
 use bonsai_arch_config::{Config, ConfigFile, CONFIG_FILE};
 use bonsai_arch_lang::rust::RustProject;
 use bonsai_arch_lang::walk;
@@ -47,6 +59,21 @@ impl std::fmt::Display for LoadError {
 impl std::error::Error for LoadError {}
 
 impl RepoModel {
+    /// The capability tree: the declared nodes and every file, with a node per directory
+    /// when the repository has no `bonsai.toml`.
+    pub fn capability_tree(&self) -> Tree {
+        if self.configured {
+            Tree::build(&self.config, &self.files)
+        } else {
+            Tree::build_derived(&self.config, &self.files)
+        }
+    }
+
+    /// Scans the content of every file of the model.
+    pub fn scan(&self) -> Scan {
+        Scan::run(&self.root, &self.files)
+    }
+
     /// Loads `root`: `bonsai.toml` if present, the file list, each language's facts, and
     /// the SCIP indexes. An index that exists but cannot be read is an error, not an absence.
     pub fn load(root: &Path) -> Result<Self, LoadError> {
