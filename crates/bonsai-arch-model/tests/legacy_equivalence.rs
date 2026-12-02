@@ -80,7 +80,7 @@ fn new_observed(root: &Path, toml: Option<&str>, universe: &[String]) -> Observe
         None => Tree::build_derived(&Config::default(), universe),
     };
     let scan = Scan::run(root, universe);
-    let report = lean::analyze(&tree, &scan);
+    let report = lean::analyze(&tree, &scan, &[]);
     Observed {
         nodes: tree
             .nodes

@@ -31,6 +31,9 @@ pub struct Config {
     /// Conformance rules for `check`. Absent: only the leanness ratchet applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<Rules>,
+    /// `[health]`: what the code-health signals (`lean`) leave out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<Health>,
     /// The `bonsai-github` compliance profile, kept as raw TOML: that tool owns its schema.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github: Option<toml::Table>,
@@ -80,6 +83,16 @@ fn default_version() -> u32 {
 
 fn default_skip() -> Vec<String> {
     DEFAULT_SKIP.iter().map(|s| s.to_string()).collect()
+}
+
+/// `[health]`: exemptions for the code-health signals.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct Health {
+    /// Globs of files that are duplicated by design (a `LICENSE` per published package,
+    /// benchmark metadata). A matching file is dropped from `duplicate` and `near-duplicate`
+    /// and counted as allowed instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow_duplicates: Vec<String>,
 }
 
 /// `[docs]`. Bonsai has no built-in composer; this names the repository's.

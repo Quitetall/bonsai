@@ -111,7 +111,7 @@ fn read_facts(root: &Path, rel: &str, sub_repos: &[String]) -> FileFacts {
 }
 
 /// `f` over `items` on every available core, results in input order.
-fn parallel_map<T: Send>(items: &[String], f: impl Fn(&String) -> T + Sync) -> Vec<T> {
+pub(crate) fn parallel_map<T: Send>(items: &[String], f: impl Fn(&String) -> T + Sync) -> Vec<T> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let chunk = items.len().div_ceil(threads).max(1);
     std::thread::scope(|scope| {

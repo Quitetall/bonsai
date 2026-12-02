@@ -19,6 +19,9 @@ pub mod hook;
 pub mod index;
 /// `bonsai init`.
 pub mod init;
+/// `bonsai lean`.
+pub mod lean;
+mod lean_text;
 /// `bonsai move`.
 pub mod mv;
 /// `bonsai place`.

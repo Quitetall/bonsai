@@ -7,8 +7,12 @@ pub mod blueprints;
 pub mod conformance;
 /// `[[contract]]` rules.
 pub mod contracts;
+/// The findings of `lean`.
+pub mod health;
 /// `tree-invariant` and `leanness-ratchet`.
 pub mod leanness;
+/// `lean migrate`.
+pub mod migrate;
 /// Every registered rule.
 pub mod registry;
 

@@ -387,6 +387,10 @@ dependencies = [
  "bonsai-arch-lang",
  "bonsai-arch-model",
  "bonsai-arch-scip",
+ "bonsai-legacy",
+ "protobuf",
+ "scip",
+ "serde_json",
  "tempfile",
 ]
 

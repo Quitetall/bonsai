@@ -8,7 +8,7 @@
 use crate::registry::{LEANNESS_RATCHET, TREE_INVARIANT};
 use bonsai_arch_config::{BaselineFile, LeanBaseline, BASELINE_FILE};
 use bonsai_arch_core::{Finding, Location};
-use bonsai_arch_model::{lean, LeanReport, RepoModel};
+use bonsai_arch_model::{LeanReport, Measurement, RepoModel};
 
 /// One `tree-invariant` finding per violation of the capability tree.
 pub fn tree_invariant(model: &RepoModel) -> Vec<Finding> {
@@ -28,16 +28,24 @@ pub fn leanness_ratchet(model: &RepoModel) -> Result<Vec<Finding>, bonsai_arch_c
         return Ok(Vec::new());
     }
     let baseline = BaselineFile::load(&path)?.baseline;
-    let tree = model.capability_tree();
-    let mut report = lean::analyze(&tree, &model.scan());
-    report.misplaced = model
-        .semantic
-        .as_ref()
-        .map(|s| s.index.misplacements().len());
+    let report = Measurement::run(model).report;
     Ok(regressions(&baseline, &report)
         .into_iter()
         .map(|m| Finding::new(&LEANNESS_RATCHET, m, Location::file(BASELINE_FILE)))
         .collect())
+}
+
+/// The baseline that holds `report` exactly: what `lean --save` writes. A signal that was not
+/// measured gets no ceiling.
+pub fn baseline_from(report: &LeanReport) -> LeanBaseline {
+    LeanBaseline {
+        min_score: report.score(),
+        max_dup_files: report.dup_files(),
+        max_empty_dirs: report.empty_dirs.len(),
+        max_dead: report.dead_code,
+        max_misplaced: report.misplaced,
+        max_clone_copies: Some(report.clone_copies),
+    }
 }
 
 /// The ceilings `report` exceeds, as messages. A ceiling is enforced only when it and its
@@ -76,6 +84,14 @@ pub fn regressions(baseline: &LeanBaseline, report: &LeanReport) -> Vec<String> 
             out.push(format!("misplaced files {cur} > baseline {max}"));
         }
     }
+    if let Some(max) = baseline.max_clone_copies {
+        if report.clone_copies > max {
+            out.push(format!(
+                "redundant function copies {} > baseline {max}",
+                report.clone_copies
+            ));
+        }
+    }
     out
 }
 
@@ -92,6 +108,7 @@ mod tests {
             max_empty_dirs: empty,
             max_dead: None,
             max_misplaced: None,
+            max_clone_copies: None,
         }
     }
 
@@ -130,6 +147,21 @@ mod tests {
                 "empty dirs 3 > baseline 0",
             ]
         );
+    }
+
+    #[test]
+    fn the_clone_ceiling_is_enforced_only_when_present() {
+        let mut r = report(10, 0, 0);
+        r.clone_copies = 3;
+        let mut b = baseline(0.0, 99, 99);
+        assert!(regressions(&b, &r).is_empty());
+        b.max_clone_copies = Some(2);
+        assert_eq!(
+            regressions(&b, &r),
+            ["redundant function copies 3 > baseline 2"]
+        );
+        b.max_clone_copies = Some(3);
+        assert!(regressions(&b, &r).is_empty());
     }
 
     #[test]
