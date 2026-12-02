@@ -1,0 +1,465 @@
+//! Dead code: items that no root reaches, judged over SCIP references.
+//!
+//! An item is dead when it is a candidate (a function, method or type of non-test code in an
+//! indexed file) and no chain of references leads to it from a root:
+//!
+//! - binaries' `main`, and every item of test, bench, example and build files;
+//! - the public API of library packages: `pub` items reachable from the crate root, or named
+//!   by a `pub use`;
+//! - trait declarations and everything implementing a trait;
+//! - `extern` items, `#[no_mangle]`, and items with an attribute that registers them
+//!   (`#[tokio::main]`, `#[pyfunction]`, …);
+//! - items named by a string in an attribute (`#[serde(default = "f")]`);
+//! - for Python and TypeScript, every public or exported name, and decorated definitions.
+//!
+//! Fields and variants are not candidates: they live and die with their type. SCIP symbols
+//! that no syntax item explains are treated as roots, so an unknown construct hides a finding
+//! rather than inventing one. A repository with no covered package yields `None`.
+
+use crate::coverage::Coverage;
+use crate::RepoModel;
+use bonsai_arch_lang::rust::modules::ModuleTree;
+use bonsai_arch_lang::{FileRole, Item, ItemKind, Visibility};
+use bonsai_arch_scip::Symbol;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// SCIP kinds that are parts of another item, never items of their own.
+const PART_KINDS: [i32; 5] = [12, 15, 29, 37, 58];
+
+/// An item nothing reachable uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeadItem {
+    /// The item's name.
+    pub name: String,
+    /// What it is.
+    pub kind: ItemKind,
+    /// Repository-relative file.
+    pub file: String,
+    /// 1-based line of the definition.
+    pub line: u32,
+}
+
+/// What the rules need to know about one file.
+struct FileView<'a> {
+    path: String,
+    role: FileRole,
+    /// The library crate's module tree, for a Rust file of a package that has a library.
+    tree: Option<&'a ModuleTree>,
+    /// The module paths (from the crate root) the file defines.
+    bases: Vec<Vec<String>>,
+    /// Rust `pub use` names (or `*`) of the file's package.
+    exports: Option<Arc<BTreeSet<String>>>,
+    python_or_ts: bool,
+    items: Vec<Item>,
+    /// Spans (start line, end line) of the file's trait `impl` blocks and trait declarations.
+    trait_impls: Vec<(u32, u32)>,
+}
+
+/// The dead items of the covered packages, or `None` when no package is covered.
+pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>> {
+    if coverage.measured() == 0 {
+        return None;
+    }
+    let index = &model.semantic.as_ref()?.index;
+    let views = views(model);
+    let string_refs: BTreeSet<&str> = views
+        .iter()
+        .flat_map(|v| &v.items)
+        .flat_map(|i| &i.string_refs)
+        .map(|s| s.rsplit("::").next().unwrap_or(s))
+        .collect();
+    let inline_args = inline_format_args(model);
+    let string_refs: BTreeSet<&str> = string_refs
+        .into_iter()
+        .chain(inline_args.iter().map(String::as_str))
+        .collect();
+    let mut by_file: BTreeMap<&str, Vec<(&String, &Symbol)>> = BTreeMap::new();
+    for (id, symbol) in &index.symbols {
+        by_file.entry(&symbol.file).or_default().push((id, symbol));
+    }
+    let mut roots: BTreeSet<&String> = BTreeSet::new();
+    let mut candidates: Vec<(&String, DeadItem)> = Vec::new();
+    let mut contains: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
+    for view in &views {
+        if !index.documents.contains(&view.path) || view.role == FileRole::Unwired {
+            continue;
+        }
+        let symbols = by_file
+            .get(view.path.as_str())
+            .map_or(&[][..], Vec::as_slice);
+        let mut taken: BTreeSet<&String> = BTreeSet::new();
+        let mut ranges: Vec<(u32, u32, &String)> = Vec::new();
+        for item in &view.items {
+            if matches!(
+                item.kind,
+                ItemKind::Use | ItemKind::Module | ItemKind::Impl | ItemKind::Macro
+            ) {
+                continue;
+            }
+            let end = item.body.map_or(item.span.end_line, |b| b.start_line);
+            let found = symbols.iter().find(|(id, s)| {
+                !taken.contains(id)
+                    && !PART_KINDS.contains(&s.kind)
+                    && s.display_name == item.name
+                    && (item.span.start_line..=end).contains(&s.line)
+            });
+            let Some(&(id, symbol)) = found else { continue };
+            taken.insert(id);
+            ranges.push((item.span.start_line, item.span.end_line, id));
+            if is_root(view, item, symbol, &string_refs) {
+                roots.insert(id);
+            } else if is_candidate(item) {
+                candidates.push((
+                    id,
+                    DeadItem {
+                        name: item.name.clone(),
+                        kind: item.kind,
+                        file: view.path.clone(),
+                        line: symbol.line,
+                    },
+                ));
+            }
+        }
+        for (id, symbol) in symbols {
+            if taken.contains(id) || symbol.kind == 29 {
+                continue;
+            }
+            let parent = ranges
+                .iter()
+                .filter(|(s, e, _)| (*s..=*e).contains(&symbol.line))
+                .min_by_key(|(s, e, _)| e - s);
+            match parent {
+                Some((_, _, parent)) => contains.entry(parent).or_default().push(id),
+                None => {
+                    roots.insert(id);
+                }
+            }
+        }
+    }
+    let seen = reach(&roots, index, &contains);
+    let mut dead: Vec<DeadItem> = candidates
+        .into_iter()
+        .filter(|(id, _)| !seen.contains(*id))
+        .map(|(_, item)| item)
+        .collect();
+    dead.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
+    Some(dead)
+}
+
+/// Identifiers written as inline format arguments (`{NAME}`, `{NAME:?}`). rust-analyzer's SCIP
+/// output carries no reference for them, so a constant used only there would look unused.
+fn inline_format_args(model: &RepoModel) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for f in model.rust().files.values() {
+        let mut rest: &str = &f.text;
+        while let Some(open) = rest.find('{') {
+            rest = &rest[open + 1..];
+            let word: &str = rest
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next()
+                .unwrap_or("");
+            let after = &rest[word.len()..];
+            if !word.is_empty()
+                && !word.starts_with(|c: char| c.is_ascii_digit())
+                && (after.starts_with('}') || after.starts_with(':'))
+            {
+                names.insert(word.to_string());
+            }
+        }
+    }
+    names
+}
+
+fn reach<'a>(
+    roots: &BTreeSet<&'a String>,
+    index: &'a bonsai_arch_scip::SemanticIndex,
+    contains: &BTreeMap<&'a String, Vec<&'a String>>,
+) -> BTreeSet<&'a String> {
+    let mut seen: BTreeSet<&String> = BTreeSet::new();
+    let mut stack: Vec<&String> = roots.iter().copied().collect();
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        stack.extend(index.refs.get(id).into_iter().flatten());
+        stack.extend(contains.get(id).into_iter().flatten().copied());
+    }
+    seen
+}
+
+fn is_candidate(item: &Item) -> bool {
+    matches!(
+        item.kind,
+        ItemKind::Function
+            | ItemKind::Method
+            | ItemKind::Struct
+            | ItemKind::Enum
+            | ItemKind::Union
+            | ItemKind::Const
+            | ItemKind::Static
+            | ItemKind::TypeAlias
+            | ItemKind::Class
+    )
+}
+
+fn is_root(
+    view: &FileView<'_>,
+    item: &Item,
+    symbol: &Symbol,
+    string_refs: &BTreeSet<&str>,
+) -> bool {
+    let in_trait_impl = view
+        .trait_impls
+        .iter()
+        .any(|&(s, e)| s <= item.span.start_line && item.span.end_line <= e);
+    if in_trait_impl
+        || item.attrs.iter().any(|a| records_dead_code(a))
+        || item.in_test
+        || view.role != FileRole::Source
+        || symbol.is_implementation
+        || item.trait_name.is_some()
+        || matches!(item.kind, ItemKind::Trait | ItemKind::TraitMethod)
+        || string_refs.contains(item.name.as_str())
+    {
+        return true;
+    }
+    if view.python_or_ts {
+        return item.visibility == Visibility::Public
+            || !item.attrs.is_empty()
+            || (item.name.starts_with("__") && item.name.ends_with("__"));
+    }
+    if item.kind == ItemKind::Function && item.body.is_none() {
+        return true; // a declaration inside an `extern` block
+    }
+    if item.name == "main" && item.inline_modules.is_empty() {
+        return true;
+    }
+    if item.attrs.iter().any(|a| registers(a)) {
+        return true;
+    }
+    item.visibility == Visibility::Public && public_api(view, item)
+}
+
+/// Attributes that change nothing about whether the item is used.
+const INERT_ATTRS: [&str; 17] = [
+    "derive",
+    "cfg",
+    "cfg_attr",
+    "allow",
+    "warn",
+    "deny",
+    "forbid",
+    "expect",
+    "doc",
+    "inline",
+    "must_use",
+    "deprecated",
+    "repr",
+    "serde",
+    "non_exhaustive",
+    "track_caller",
+    "cold",
+];
+
+/// `#[allow(dead_code)]` or `#[expect(dead_code)]`: the author recorded that the item is kept.
+fn records_dead_code(attr: &str) -> bool {
+    (attr.starts_with("#[allow(") || attr.starts_with("#[expect(")) && attr.contains("dead_code")
+}
+
+/// An attribute that registers the item with something outside the code (`no_mangle`,
+/// `export_name`, a proc-macro attribute).
+fn registers(attr: &str) -> bool {
+    let path = attr
+        .trim_start_matches("#[")
+        .split(['(', '=', ']', ' '])
+        .next()
+        .unwrap_or("");
+    !INERT_ATTRS.contains(&path) && !path.starts_with("clippy::") && !path.starts_with("rustfmt::")
+}
+
+/// Whether a `pub` item of a library is reachable from outside: its module chain is public,
+/// or a `pub use` names it.
+fn public_api(view: &FileView<'_>, item: &Item) -> bool {
+    let Some(tree) = view.tree else { return false };
+    let exported = view
+        .exports
+        .as_ref()
+        .is_some_and(|names| names.contains("*") || names.contains(item.name.as_str()));
+    exported
+        || view.bases.iter().any(|base| {
+            let mut path = base.clone();
+            path.extend(item.inline_modules.iter().cloned());
+            (1..=path.len()).all(|n| {
+                tree.modules
+                    .iter()
+                    .find(|m| m.path == path[..n])
+                    .is_some_and(|m| m.visibility == Visibility::Public)
+            })
+        })
+}
+
+fn views(model: &RepoModel) -> Vec<FileView<'_>> {
+    let rust = model.rust();
+    let mut exports: BTreeMap<usize, Arc<BTreeSet<String>>> = BTreeMap::new();
+    for (i, package) in rust.packages.iter().enumerate() {
+        if package.lib().is_none() {
+            continue;
+        }
+        let mut names = BTreeSet::new();
+        for f in rust.files.values().filter(|f| f.package == Some(i)) {
+            for u in f
+                .items()
+                .filter(|u| u.kind == ItemKind::Use && u.visibility == Visibility::Public)
+            {
+                names.extend(
+                    u.name
+                        .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '*'))
+                        .filter(|w| !w.is_empty())
+                        .map(String::from),
+                );
+            }
+        }
+        exports.insert(i, Arc::new(names));
+    }
+    let mut out = Vec::new();
+    for f in rust.files.values() {
+        let tree = f.package.and_then(|i| {
+            let lib = rust.packages[i].lib()?;
+            rust.crates.get(&(i, lib.root_file.clone()))
+        });
+        let items: Vec<Item> = f.items().collect();
+        out.push(FileView {
+            path: f.path.clone(),
+            role: f.role,
+            tree,
+            bases: tree
+                .map(|t| {
+                    t.modules
+                        .iter()
+                        .filter(|m| m.file == f.path && !m.inline)
+                        .map(|m| m.path.clone())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            exports: f.package.and_then(|i| exports.get(&i).cloned()),
+            python_or_ts: false,
+            trait_impls: items
+                .iter()
+                .filter(|i| {
+                    i.kind == ItemKind::Trait
+                        || (i.kind == ItemKind::Impl && i.trait_name.is_some())
+                })
+                .map(|i| (i.span.start_line, i.span.end_line))
+                .collect(),
+            items,
+        });
+    }
+    let others = model
+        .python()
+        .files
+        .values()
+        .map(|f| (&f.path, f.role, f.items().collect::<Vec<_>>()))
+        .chain(
+            model
+                .typescript()
+                .files
+                .values()
+                .map(|f| (&f.path, f.role, f.items().collect::<Vec<_>>())),
+        );
+    for (path, role, items) in others {
+        out.push(FileView {
+            path: path.clone(),
+            role,
+            tree: None,
+            bases: Vec::new(),
+            exports: None,
+            python_or_ts: true,
+            items,
+            trait_impls: Vec::new(),
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RepoModel, Semantic};
+
+    fn model(files: &[(&str, &str)], symbols: &[(&str, &str, &str, u32)]) -> RepoModel {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let p = dir.path().join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        let mut m = RepoModel::load(dir.path()).unwrap();
+        let _ = m.rust();
+        let mut index = bonsai_arch_scip::SemanticIndex::default();
+        for (id, name, file, line) in symbols {
+            index.documents.insert(file.to_string());
+            index.symbols.insert(
+                id.to_string(),
+                Symbol {
+                    display_name: name.to_string(),
+                    kind: 17,
+                    file: file.to_string(),
+                    line: *line,
+                    is_implementation: false,
+                },
+            );
+        }
+        m.semantic = Some(Semantic {
+            indexes: Vec::new(),
+            index,
+        });
+        m
+    }
+
+    #[test]
+    fn library_api_is_a_root_and_binaries_and_private_modules_are_not() {
+        let m = model(
+            &[
+                ("Cargo.toml", "[package]\nname = \"p\"\n"),
+                (
+                    "src/lib.rs",
+                    "pub mod open;\nmod hidden;\npub use hidden::exported;\n",
+                ),
+                ("src/open.rs", "pub fn api() {}\nfn unused_private() {}\n"),
+                (
+                    "src/hidden.rs",
+                    "pub fn exported() {}\npub fn shadow() {}\n",
+                ),
+                ("src/main.rs", "fn main() {}\npub fn orphan() {}\n"),
+            ],
+            &[
+                ("e#api", "api", "src/open.rs", 1),
+                ("e#unused", "unused_private", "src/open.rs", 2),
+                ("e#exported", "exported", "src/hidden.rs", 1),
+                ("e#shadow", "shadow", "src/hidden.rs", 2),
+                ("e#main", "main", "src/main.rs", 1),
+                ("e#orphan", "orphan", "src/main.rs", 2),
+            ],
+        );
+        let coverage = crate::coverage::coverage(&m);
+        assert_eq!((coverage.measured(), coverage.total()), (1, 1));
+        let dead = dead_code(&m, &coverage).unwrap();
+        let names: Vec<_> = dead.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["shadow", "orphan", "unused_private"]);
+    }
+
+    #[test]
+    fn no_covered_package_means_not_measured() {
+        let m = model(
+            &[
+                ("Cargo.toml", "[package]\nname = \"p\"\n"),
+                ("src/lib.rs", "fn x() {}\n"),
+            ],
+            &[],
+        );
+        let coverage = crate::coverage::coverage(&m);
+        assert_eq!(coverage.measured(), 0);
+        assert!(dead_code(&m, &coverage).is_none());
+    }
+}

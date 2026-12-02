@@ -15,6 +15,7 @@ mod baseline;
 mod blueprint;
 mod config;
 mod error;
+mod glob;
 
 pub use baseline::{BaselineFile, LeanBaseline};
 pub use blueprint::{
@@ -23,9 +24,10 @@ pub use blueprint::{
     LOCK_SCHEMA_VERSION,
 };
 pub use config::{
-    Config, ConfigFile, Contract, DocsCfg, Meta, NodeSpec, RefactorCfg, Rules, DEFAULT_SKIP,
+    Config, ConfigFile, Contract, DocsCfg, Health, Meta, NodeSpec, RefactorCfg, Rules, DEFAULT_SKIP,
 };
 pub use error::{Error, Result};
+pub use glob::glob_match;
 
 /// The configuration file name at a repository root.
 pub const CONFIG_FILE: &str = "bonsai.toml";

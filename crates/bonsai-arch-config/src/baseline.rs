@@ -23,6 +23,9 @@ pub struct LeanBaseline {
     /// Only present once misplacement has been measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_misplaced: Option<usize>,
+    /// Redundant function copies (3 copies of one body count 2). Enforced only when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_clone_copies: Option<usize>,
 }
 
 const OWNED_KEYS: &[&str] = &[
@@ -31,6 +34,7 @@ const OWNED_KEYS: &[&str] = &[
     "max_empty_dirs",
     "max_dead",
     "max_misplaced",
+    "max_clone_copies",
 ];
 
 /// A loaded baseline and every other top-level key of its file, in file order.

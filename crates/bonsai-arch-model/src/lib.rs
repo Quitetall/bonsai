@@ -1,19 +1,34 @@
 //! The repository as every rule sees it: its configuration, its file list and the syntax
 //! facts for each language, loaded once per run.
 
+/// Function clones from syntax.
+pub mod clones;
+/// Which packages the SCIP indexes cover.
+pub mod coverage;
+/// Dead code over SCIP references.
+pub mod dead;
 /// Deriving `bonsai.toml` from the directory layout.
 pub mod derive;
 /// The Python to Rust FFI boundary.
 pub mod ffi;
+/// Unwired files and undocumented public items.
+pub mod forgotten;
 /// The leanness measurement.
 pub mod lean;
+/// The whole measurement, once.
+pub mod measure;
+/// Near-duplicate files.
+pub mod near;
 /// The content scan behind it.
 pub mod scan;
+/// Dependency cycles and misplaced files.
+pub mod structure;
 /// The capability tree and its invariants.
 pub mod tree;
 mod tree_build;
 
 pub use lean::{DupGroup, LeanReport};
+pub use measure::Measurement;
 pub use scan::Scan;
 pub use tree::{Kind, Node, NodeId, Tree};
 

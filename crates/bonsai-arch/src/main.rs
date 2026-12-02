@@ -22,6 +22,8 @@ struct Cli {
 enum Command {
     /// Fail when the repository breaks its declared architecture.
     Check(cmd::check::Args),
+    /// Leanness and code-health signals; `--save` refreshes the ratchet baseline.
+    Lean(cmd::lean::Args),
     /// Move a source file and fix every reference, verified and rolled back on failure.
     Move(cmd::mv::Args),
     /// Say which directory of its package a file belongs in (read-only).
@@ -64,6 +66,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Check(args) => cmd::check::run(&args),
+        Command::Lean(args) => cmd::lean::run(&args),
         Command::Move(args) => cmd::mv::run(&args),
         Command::Place(args) => cmd::place::run(&args),
         Command::Tidy(args) => cmd::tidy::run(&args),

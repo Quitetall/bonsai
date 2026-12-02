@@ -33,6 +33,12 @@ pub struct LeanReport {
     pub cross_repo_mirrors: usize,
     /// The deepest containment path, counting the root as 1.
     pub max_depth: usize,
+    /// Redundant copies in `[health] allow_duplicates` files: reported as allowed, never as
+    /// waste.
+    pub allowed_dup_files: usize,
+    /// Redundant function copies: every copy beyond the first of each clone group (3 copies
+    /// of one body count 2).
+    pub clone_copies: usize,
     /// Dead symbols; `None` when not measured.
     pub dead_code: Option<usize>,
     /// Misplaced files; `None` when not measured.
@@ -65,8 +71,9 @@ fn ratio(num: usize, den: usize) -> f64 {
 }
 
 /// Measures `tree` (structure: counts, empty directories, depth) and `scan` (content:
-/// duplicates and mirrors).
-pub fn analyze(tree: &Tree, scan: &Scan) -> LeanReport {
+/// duplicates and mirrors). Files matching a glob of `allow_duplicates` are left out of the
+/// duplicate groups and counted in [`LeanReport::allowed_dup_files`].
+pub fn analyze(tree: &Tree, scan: &Scan, allow_duplicates: &[String]) -> LeanReport {
     let mut report = LeanReport::default();
     let counts = tree.fold(&|node, kids: &[usize]| match node.kind {
         Kind::Atom => 1usize,
@@ -89,7 +96,30 @@ pub fn analyze(tree: &Tree, scan: &Scan) -> LeanReport {
     });
     report.max_depth = depths.get(&tree.root).copied().unwrap_or(0);
     (report.dup_groups, report.cross_repo_mirrors) = exact_dups(scan);
+    report.allowed_dup_files = apply_allow(&mut report.dup_groups, allow_duplicates);
     report
+}
+
+/// True when `file` matches one of `globs`.
+pub fn is_allowed(globs: &[String], file: &str) -> bool {
+    globs
+        .iter()
+        .any(|g| bonsai_arch_config::glob_match(g, file))
+}
+
+/// Removes allowed files from `groups` (a group left with one file disappears) and returns
+/// the redundant copies that removal accounts for.
+fn apply_allow(groups: &mut Vec<DupGroup>, globs: &[String]) -> usize {
+    if globs.is_empty() {
+        return 0;
+    }
+    let before: usize = groups.iter().map(|g| g.files.len() - 1).sum();
+    for g in groups.iter_mut() {
+        g.files.retain(|f| !is_allowed(globs, f));
+    }
+    groups.retain(|g| g.files.len() > 1);
+    let after: usize = groups.iter().map(|g| g.files.len() - 1).sum();
+    before - after
 }
 
 /// Identical-content groups, split by nested repository, and the number of contents shared
@@ -158,7 +188,7 @@ mod tests {
         };
         let names: Vec<String> = scan.files.iter().map(|f| f.rel.clone()).collect();
         let tree = Tree::build(&Config::default(), &names);
-        let r = analyze(&tree, &scan);
+        let r = analyze(&tree, &scan, &[]);
         assert_eq!(r.dup_files(), 2);
         assert_eq!(r.cross_repo_mirrors, 1);
         assert_eq!(r.files, 5);
@@ -166,10 +196,29 @@ mod tests {
     }
 
     #[test]
+    fn allowed_duplicates_are_dropped_and_counted() {
+        let scan = Scan {
+            files: vec![
+                fact("a/LICENSE", "", 1),
+                fact("b/LICENSE", "", 1),
+                fact("c/LICENSE", "", 1),
+                fact("x.txt", "", 2),
+                fact("y.txt", "", 2),
+            ],
+            sub_repos: Vec::new(),
+        };
+        let names: Vec<String> = scan.files.iter().map(|f| f.rel.clone()).collect();
+        let tree = Tree::build(&Config::default(), &names);
+        let r = analyze(&tree, &scan, &["**/LICENSE".to_string()]);
+        assert_eq!(r.dup_files(), 1, "only x.txt ≡ y.txt remains");
+        assert_eq!(r.allowed_dup_files, 2);
+    }
+
+    #[test]
     fn a_declared_directory_with_no_files_is_empty() {
         let cfg = Config::parse("[[node]]\nid = \"gone\"\n").unwrap();
         let tree = Tree::build(&cfg, &["a.rs".to_string()]);
-        let r = analyze(&tree, &Scan::default());
+        let r = analyze(&tree, &Scan::default(), &[]);
         assert_eq!(r.empty_dirs, ["gone"]);
         assert_eq!(r.composites, 2);
         assert_eq!(r.max_depth, 2);
