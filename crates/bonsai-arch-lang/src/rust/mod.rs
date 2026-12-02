@@ -66,7 +66,7 @@ impl RustProject {
             .filter(|f| f.ends_with(".rs"))
             .filter_map(|f| Some((f.clone(), Arc::<str>::from(read(f)?))))
             .collect();
-        let mut cache: BTreeMap<String, Option<Arc<ParsedFile>>> = BTreeMap::new();
+        let mut cache = parse_all(&texts);
         let mut parsed = |rel: &str| {
             cache
                 .entry(rel.to_string())
@@ -159,6 +159,31 @@ impl RustProject {
             .get(&(index, lib.root_file.clone()))?
             .file_of(path)
     }
+}
+
+/// Parses every file across the available cores; parsing dominates load time.
+fn parse_all(texts: &BTreeMap<String, Arc<str>>) -> BTreeMap<String, Option<Arc<ParsedFile>>> {
+    let entries: Vec<(&String, &Arc<str>)> = texts.iter().collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let chunk = entries.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = entries
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|(path, text)| {
+                            ((*path).clone(), Some(Arc::new(syntax::parse(text, false))))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("parser thread panicked"))
+            .collect()
+    })
 }
 
 /// When several targets reach a file, production use wins over test-only use.

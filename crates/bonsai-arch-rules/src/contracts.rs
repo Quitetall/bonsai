@@ -23,7 +23,7 @@ pub fn evaluate(model: &RepoModel) -> Vec<Finding> {
             contract.level.as_str()
         };
         let members: Vec<&RustFile> = model
-            .rust
+            .rust()
             .files
             .values()
             .filter(|f| under(&f.path, &contract.path))
@@ -132,7 +132,7 @@ fn forbidden(c: &Contract, level: &str, file: &RustFile, out: &mut Vec<Finding>)
 fn sealed(c: &Contract, level: &str, model: &RepoModel, out: &mut Vec<Finding>) {
     let Some(seal) = &c.sealed else { return };
     let defined = |kinds: &[ItemKind]| {
-        model.rust.files.values().any(|f| {
+        model.rust().files.values().any(|f| {
             f.parsed
                 .items
                 .iter()
@@ -164,7 +164,7 @@ fn sealed(c: &Contract, level: &str, model: &RepoModel, out: &mut Vec<Finding>) 
     }
     if defined(&[ItemKind::Trait]) {
         let impls: usize = model
-            .rust
+            .rust()
             .files
             .values()
             .map(|f| impls_of(f, seal).count())
@@ -196,7 +196,8 @@ mod tests {
             std::fs::write(p, text).unwrap();
         }
         let m = RepoModel::load(dir.path()).unwrap();
-        // The model holds every text it needs; the directory may go.
+        // Parse now, while the files exist; the model then holds every text it needs.
+        let _ = m.rust();
         drop(dir);
         m
     }
