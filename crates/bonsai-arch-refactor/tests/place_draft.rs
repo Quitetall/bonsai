@@ -72,9 +72,29 @@ fn drafts_are_refused_where_they_cannot_be_judged() {
         Err(Precondition::NoPackage(_))
     ));
     assert!(matches!(
-        place_draft(&model, "agree/src/helper.ts", USES_CLI),
+        place_draft(&model, "agree/src/helper.go", USES_CLI),
         Err(Precondition::UnsupportedLanguage(_))
     ));
+    // A script outside every npm package.
+    assert!(matches!(
+        place_draft(&model, "agree/src/helper.ts", USES_CLI),
+        Err(Precondition::NoPackage(_))
+    ));
+}
+
+#[test]
+fn a_typescript_draft_is_judged_by_its_imports() {
+    let repo = Repo::new(&[
+        ("package.json", "{ \"name\": \"web\" }\n"),
+        ("src/a/one.ts", "export const one = 1;\n"),
+        ("src/a/two.ts", "export const two = 2;\n"),
+    ]);
+    let model = RepoModel::load(repo.root()).unwrap();
+    let draft = "import { one } from './a/one';\nimport { two } from './a/two.js';\n";
+    let r = place_draft(&model, "src/both.ts", draft).unwrap();
+    assert_eq!(r.sources, ["typescript-imports"]);
+    assert_eq!(r.advice.ranking, [("src/a".to_string(), 2)]);
+    assert_eq!(r.advice.proposal.as_deref(), Some("src/a"));
 }
 
 #[test]

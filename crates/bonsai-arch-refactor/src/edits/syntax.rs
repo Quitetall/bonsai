@@ -13,6 +13,17 @@ pub fn syntax_edits(model: &RepoModel, plan: &Plan) -> Result<WorkspaceEdit, Ref
     match plan.language {
         Language::Rust => rust_edits(model, plan, &mut set)?,
         Language::Python => python_imports::collect(model, plan, &mut set)?,
+        Language::TypeScript => {
+            let tm = plan
+                .typescript
+                .as_ref()
+                .ok_or_else(|| RefactorError::Edit("not a TypeScript plan".to_string()))?;
+            for (file, edits) in &tm.edits {
+                for e in edits {
+                    set.push(file, e.clone());
+                }
+            }
+        }
     }
     let root = model.root.clone();
     set.finish(EditSource::Syntax, &move |f| {

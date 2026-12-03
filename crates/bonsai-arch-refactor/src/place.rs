@@ -32,8 +32,8 @@ pub struct PlaceReport {
     pub draft: bool,
 }
 
-/// Production source files that tidy and place consider (crate roots and `__init__` are
-/// part of their package's skeleton, not placed).
+/// Production source files that tidy and place consider (crate roots, `__init__`, `index`
+/// files and package entry points are part of their package's skeleton, not placed).
 pub fn movable(model: &RepoModel) -> Vec<String> {
     let rs = model
         .rust()
@@ -54,7 +54,17 @@ pub fn movable(model: &RepoModel) -> Vec<String> {
         .filter(|f| f.role == FileRole::Source && f.project.is_some())
         .map(|f| f.path.clone())
         .filter(|p| p.rsplit('/').next() != Some("__init__.py"));
-    let mut all: Vec<String> = rs.chain(py).collect();
+    let ts = model.typescript();
+    let entry: std::collections::BTreeSet<&String> =
+        ts.packages.iter().flat_map(|p| &p.entry_files).collect();
+    let scripts = ts
+        .files
+        .values()
+        .filter(|f| f.role == FileRole::Source && f.package.is_some())
+        .filter(|f| crate::plan_ts::is_script(&f.path) && crate::plan::stem(&f.path) != "index")
+        .filter(|f| !entry.contains(&f.path))
+        .map(|f| f.path.clone());
+    let mut all: Vec<String> = rs.chain(py).chain(scripts).collect();
     all.sort();
     all
 }
@@ -116,13 +126,16 @@ pub fn place_draft(model: &RepoModel, file: &str, text: &str) -> Result<PlaceRep
     if model.files.iter().any(|f| f == file) || model.root.join(file).exists() {
         return Err(Precondition::DestinationExists(file.to_string()));
     }
-    if !(file.ends_with(".rs") || file.ends_with(".py")) {
+    let script = crate::plan_ts::is_script(file);
+    if !(file.ends_with(".rs") || file.ends_with(".py") || script) {
         return Err(Precondition::UnsupportedLanguage(file.to_string()));
     }
     let advice = coupling::advise_draft(model, file, text)
         .ok_or_else(|| Precondition::NoPackage(file.to_string()))?;
     let sources = vec![if file.ends_with(".rs") {
         "rust-syntax"
+    } else if script {
+        "typescript-imports"
     } else {
         "python-imports"
     }];

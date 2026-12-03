@@ -31,6 +31,8 @@ pub enum Language {
     Rust,
     /// A `.py` file.
     Python,
+    /// A `.ts .tsx .mts .cts .js .jsx .mjs .cjs` file.
+    TypeScript,
 }
 
 impl Language {
@@ -39,6 +41,16 @@ impl Language {
         match self {
             Language::Rust => "rust",
             Language::Python => "python",
+            Language::TypeScript => "typescript",
+        }
+    }
+
+    /// The name shown to people.
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::Rust => "Rust",
+            Language::Python => "Python",
+            Language::TypeScript => "TypeScript/JavaScript",
         }
     }
 }
@@ -88,6 +100,8 @@ pub struct Plan {
     pub rust: Option<RustMove>,
     /// Python specifics.
     pub python: Option<PythonMove>,
+    /// TypeScript/JavaScript specifics.
+    pub typescript: Option<crate::plan_ts::TsMove>,
     /// Things the user should know that did not stop the move.
     pub warnings: Vec<String>,
 }
@@ -133,6 +147,15 @@ pub fn plan(model: &RepoModel, op: &MoveOp, options: &PlanOptions) -> Result<Pla
     let language = match (ext(&op.from), ext(&op.to)) {
         ("rs", "rs") => Language::Rust,
         ("py", "py") => Language::Python,
+        (a, b) if crate::plan_ts::is_script_ext(a) => {
+            if a != b {
+                return Err(Precondition::ExtensionChange {
+                    from: op.from.clone(),
+                    to: op.to.clone(),
+                });
+            }
+            Language::TypeScript
+        }
         _ => return Err(Precondition::UnsupportedLanguage(op.from.clone())),
     };
     if model.files.contains(&op.to) || model.root.join(&op.to).exists() {
@@ -141,12 +164,14 @@ pub fn plan(model: &RepoModel, op: &MoveOp, options: &PlanOptions) -> Result<Pla
     match language {
         Language::Rust => crate::plan_rust::plan(model, op, options),
         Language::Python => plan_python(model, op),
+        Language::TypeScript => crate::plan_ts::plan(model, op),
     }
 }
 
-/// The extension of a path, `""` when it has none.
-fn ext(path: &str) -> &str {
-    path.rsplit_once('.').map_or("", |(_, e)| e)
+/// The extension of a path's file name, `""` when it has none.
+pub(crate) fn ext(path: &str) -> &str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.').map_or("", |(_, e)| e)
 }
 
 /// The path's last component without its extension.
@@ -274,6 +299,7 @@ fn plan_python(model: &RepoModel, op: &MoveOp) -> Result<Plan, Precondition> {
             old_module: file.module.parts.clone(),
             new_module,
         }),
+        typescript: None,
         warnings: Vec::new(),
     })
 }

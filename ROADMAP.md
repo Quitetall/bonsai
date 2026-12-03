@@ -40,7 +40,7 @@ How to set this up: [docs/AGENTS.md](docs/AGENTS.md).
 |---|---|---|---|
 | **1.0** | Shipped and adopted | Binaries for Linux (x86_64, aarch64 musl), macOS arm64 and Windows; crates.io trusted publishing; build attestation, `cargo auditable`, CycloneDX SBOM. Consumers move to 1.0: LamQuant, OpenWarrant, Katana, BLUT. `check --quiet` and the agent setup. | `gh attestation verify` passes; `cargo install bonsai-arch` works on a clean machine; every consumer's CI runs the 1.0 binary. |
 | **1.1** | Every signal measured | Delete `legacy/`. Dead-code precision: Python `__all__`, TypeScript package exports, SCIP coverage for every package. C/C++ preprocessing driven by `compile_commands.json`. | `coverage-unmeasured` is empty on the four consumer repositories; dead code reports a confirmed true positive on a real repository, not only a planted one. |
-| **1.2** | Refactoring beyond moves | Rename a symbol, split a module, extract a module into a new crate or package; a TypeScript move planner; C/C++ include rewriting. All through the same transaction: language server first, Bonsai's rewriter as fallback, verify, roll back. | Each operation has a plant-and-verify test, including a planted hidden reference that must roll back to an identical tree. |
+| **1.2** | Refactoring beyond moves | Rename a symbol, split a module, extract a module into a new crate or package; C/C++ include rewriting. All through the same transaction: language server first, Bonsai's rewriter as fallback, verify, roll back. | Each operation has a plant-and-verify test, including a planted hidden reference that must roll back to an identical tree. |
 | **1.3** | `bonsai conform` | Given the violations, plan the moves and extractions that make `check` pass, apply them, verify, roll back on failure. Repairs placement and size; reports, never guesses at, a dependency that points the wrong way, which is a design problem. | On a repository with planted placement drift, `conform` restores a passing `check` with no human edit, and the build still passes. |
 | **1.4** | Where people and agents work | Diagnostics in the editor through an LSP server mode; an MCP server so agents query the fact graph and request moves; impact comments on pull requests through `bonsai-github`. | The same finding appears identically in CI, the editor and an agent session. |
 | **1.5** | Architecture over time | Blueprint and rule drift history; findings that cite the ADR or Warrant behind the rule (OpenWarrant integration); trend reports. | A rule's finding links to its decision record, and a repository's history shows when each boundary was introduced and changed. |
@@ -57,8 +57,7 @@ How to set this up: [docs/AGENTS.md](docs/AGENTS.md).
 - Dead code is deliberately cautious: anything uncertain is treated as used. On BLUT with
   every workspace indexed it reports 3 items, all confirmed unused; the public API of
   published crates is never reported.
-- Python `__all__` and TypeScript export narrowing are not done; there is no TypeScript move
-  planner.
+- Python `__all__` and TypeScript export narrowing are not done.
 - About 23% of files in macro-heavy C/C++ (llama.cpp) parse with errors; they are reported and
   their items recovered where possible.
 - `check --since HEAD` judges tracked files only; a new file counts once it is staged.

@@ -189,6 +189,7 @@ pub(crate) fn plan(
             lib_name,
         }),
         python: None,
+        typescript: None,
         warnings,
     })
 }

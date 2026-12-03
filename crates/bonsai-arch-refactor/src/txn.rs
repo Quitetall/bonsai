@@ -2,7 +2,7 @@
 //! and on any failure put every byte back and prove it.
 
 use crate::edits::{apply_edits, check_edits, hash, WorkspaceEdit};
-use crate::error::RefactorError;
+use crate::error::{Precondition, RefactorError};
 use crate::git;
 use crate::plan::Plan;
 use crate::verify::{Verifier, VerifyFailure, VerifySpec};
@@ -119,6 +119,9 @@ pub fn execute(
         abort: &options.abort,
         timeout: options.verify_timeout,
     };
+    verifier
+        .ready(&touched_after)
+        .map_err(|why| RefactorError::Precondition(Precondition::NoVerifier(why)))?;
     let baseline = verifier.baseline(&touched_before);
 
     // Apply.
@@ -146,9 +149,7 @@ pub fn execute(
             .unwrap_or_else(|| saved[from].bytes.clone());
         // `create_new` fails when the destination exists: a move never overwrites.
         let mut out = fs::File::create_new(&dest).map_err(|e| {
-            RefactorError::Precondition(crate::error::Precondition::DestinationExists(format!(
-                "{to} ({e})"
-            )))
+            RefactorError::Precondition(Precondition::DestinationExists(format!("{to} ({e})")))
         })?;
         created_dest = true;
         out.write_all(&content)?;

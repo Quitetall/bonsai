@@ -39,8 +39,9 @@ jobs:
       - name: build (release)
         run: cargo build --locked --release
 
-  # The refactoring engine asks a language server for edits first. Here the server must be
-  # present and answer, so the LSP path is tested, not skipped.
+  # The refactoring engine asks a language server for edits first. Here the servers must be
+  # present and answer, so the LSP path is tested, not skipped; likewise tsc and node for the
+  # TypeScript/JavaScript moves. (The job name predates TypeScript; checks are keyed on it.)
   refactor-lsp:
     name: refactor · rust-analyzer
     runs-on: ubuntu-latest
@@ -54,9 +55,15 @@ jobs:
           toolchain: 1.97.1
           components: rust-analyzer
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: typescript tools (tsc, typescript-language-server)
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/ts-tools" \
+            typescript@5.6.3 typescript-language-server@4.3.3
+          echo "$RUNNER_TEMP/ts-tools/node_modules/.bin" >> "$GITHUB_PATH"
       - name: refactor tests with a required language server
         env:
           BONSAI_REQUIRE_LSP: "1"
+          BONSAI_REQUIRE_TS_TOOLS: "1"
         run: cargo test --locked -p bonsai-arch-refactor
 
   # Dependency policy: RustSec advisories, licenses, sources, and the offline rule (no HTTP

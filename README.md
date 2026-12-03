@@ -221,6 +221,19 @@ byte** (CRLF and no-trailing-newline preserved) via an atomic temp-file + rename
 trait: the shipped `RustModuleResolver` handles `crate::`-absolute paths + `mod` relocation and
 honestly flags relative (`super::`/`self::`) paths for review.
 
+`bonsai move` covers Rust, Python, and TypeScript/JavaScript (`.ts .tsx .mts .cts .js .jsx .mjs
+.cjs`). For a script it respells every relative specifier that names the moved file (static and
+type-only imports, side-effect imports, `export … from`, `import()`, `require()`, `jest.mock`-style
+calls, `declare module`, `/// <reference path>`) and the moved file's own, keeping each one's
+style (extensionless, `.js`, `.ts`); `paths` aliases and `baseUrl` specifiers are respelled when
+the same alias can name the new place. Before anything is written, every import in the repository
+is resolved again as it would be after the move; a reference Bonsai cannot respell (a package
+self-reference, a `#` import, an exact alias, a plain string naming the file) or one the
+destination would capture is a refusal. `typescript-language-server` is asked first when
+installed (`[refactor] lsp.typescript`), and its answer passes the same check. The default verify
+is `tsc --noEmit -p <tsconfig>`, or `node --check` without a tsconfig; with no verifier the move
+is refused.
+
 ## SCIP-backed signals (polyglot)
 
 With a [SCIP](https://github.com/sourcegraph/scip) index present, Bonsai measures **dead code**

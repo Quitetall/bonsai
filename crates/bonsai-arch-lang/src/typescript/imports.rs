@@ -33,6 +33,8 @@ pub struct ImportStmt {
     /// Erased at run time: `import type …`, `export type …`, `import { type A }` with nothing
     /// else imported, and `import('x')` in a type position.
     pub type_only: bool,
+    /// Byte range of the specifier's text in the file, quotes excluded.
+    pub range: std::ops::Range<usize>,
 }
 
 /// Every module reference in the tree, in source order, at any nesting depth.
@@ -47,10 +49,12 @@ pub(super) fn collect(root: &Node<'_>, src: &[u8]) -> Vec<ImportStmt> {
                 continue;
             }
             "export_statement" if node.child_by_field_name("source").is_some() => {
-                if let Some(spec) = string_source(node.child_by_field_name("source"), src) {
+                if let Some((spec, range)) = string_source(node.child_by_field_name("source"), src)
+                {
                     out.push(ImportStmt {
                         line: line(&node),
                         spec,
+                        range,
                         form: ImportForm::ReExport,
                         type_only: has_token(&node, "type") || star_type(&node, src),
                     });
@@ -85,11 +89,21 @@ fn string_value(node: &Node<'_>, src: &[u8]) -> String {
         .to_string()
 }
 
-/// The text of `source` when it is a string literal.
-fn string_source(source: Option<Node<'_>>, src: &[u8]) -> Option<String> {
+/// The text of `source` when it is a string literal, with its byte range inside the quotes.
+fn string_source(source: Option<Node<'_>>, src: &[u8]) -> Option<(String, std::ops::Range<usize>)> {
     source
         .filter(|s| s.kind() == "string")
-        .map(|s| string_value(&s, src))
+        .map(|s| (string_value(&s, src), inner(&s)))
+}
+
+/// The byte range of a string literal's contents, quotes excluded.
+fn inner(node: &Node<'_>) -> std::ops::Range<usize> {
+    let (start, end) = (node.start_byte(), node.end_byte());
+    if end >= start + 2 {
+        start + 1..end - 1
+    } else {
+        start..start
+    }
 }
 
 /// `export type * from 'x'` (TypeScript 5.0) is not in the tree-sitter-typescript grammar: the
@@ -121,10 +135,11 @@ fn import(node: &Node<'_>, src: &[u8], out: &mut Vec<ImportStmt>) {
         None => (ImportForm::Import, node.child_by_field_name("source")),
     };
     let type_only = has_token(node, "type") || only_type_specifiers(&children);
-    if let Some(spec) = string_source(source, src) {
+    if let Some((spec, range)) = string_source(source, src) {
         out.push(ImportStmt {
             line: line(node),
             spec,
+            range,
             form,
             type_only,
         });
@@ -170,6 +185,7 @@ fn call(node: &Node<'_>, src: &[u8], in_type: bool, out: &mut Vec<ImportStmt>) {
         out.push(ImportStmt {
             line: line(node),
             spec: string_value(&s, src),
+            range: inner(&s),
             form,
             type_only: in_type && form == ImportForm::Dynamic,
         });

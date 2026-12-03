@@ -98,7 +98,7 @@ fn print_text(report: &MoveReport, write: bool) {
         "bonsai move: {} -> {}  [{} package `{}`]",
         p.op.from,
         p.op.to,
-        if p.rust.is_some() { "Rust" } else { "Python" },
+        p.language.name(),
         p.package
     );
     println!("  preconditions: all hold (clean tree, destination free, same package and role, parent module present)");
