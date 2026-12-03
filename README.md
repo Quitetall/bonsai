@@ -58,7 +58,7 @@ Code and docs are the **same** node type, differing only by `plane`.
 ## Install
 
 ```sh
-cargo install --path legacy     # or: cargo build --release
+cargo install --path crates/bonsai-arch     # or: cargo build --release
 ```
 
 Tagged versions also ship a prebuilt Linux x86_64 binary on the GitHub release page:
@@ -74,6 +74,7 @@ bonsai lean                     # duplication, near-dup, dead code, empty struct
 bonsai lean --format sarif      # …the same findings as SARIF 2.1.0 for CI code scanning
 bonsai lean --save              # freeze the ratchet baseline (bonsai.lean.json)
 bonsai check                    # fail-closed gate: tree invariants + leanness-may-only-improve
+bonsai check --quiet            # …silent on a pass, only the violations on a failure (hooks, agents)
 bonsai diff  a/x.rs  b/x.rs     # reference-safe move as a DRY-RUN diff (mutates nothing)
 bonsai apply a/x.rs b/x.rs --write   # …actually rewrite the references + move the file
 bonsai index --generate         # build a SCIP index (rust-analyzer) for dead-code/misplacement
@@ -272,6 +273,9 @@ facets = { layer = "codec", language = "rust" }
 ```
 
 ## Status
+
+Where Bonsai is going: [ROADMAP.md](ROADMAP.md). Using it with coding agents:
+[docs/AGENTS.md](docs/AGENTS.md).
 
 The blueprint kernel, witness runner, shape locks/diffs, four-language scaffolding, automatic hook
 integration, typed SQLite snapshots, BQL traversal, GraphQL projection, structural engine,
