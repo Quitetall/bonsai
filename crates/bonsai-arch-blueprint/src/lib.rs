@@ -12,4 +12,4 @@ mod witness;
 pub use lock::{check_lock, create_lock};
 pub use scaffold::{scaffold_files, ScaffoldFile, ScaffoldLanguage};
 pub use shape::{shape_digest, validate, validate_evolution, ChangeClass, ShapeDiff};
-pub use witness::run_witnesses;
+pub use witness::{run_witnesses, run_witnesses_captured};

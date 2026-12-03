@@ -89,7 +89,7 @@ pub fn evaluate(model: &RepoModel) -> Vec<Finding> {
             }
             continue;
         }
-        for result in bonsai_arch_blueprint::run_witnesses(&blueprint, root) {
+        for result in bonsai_arch_blueprint::run_witnesses_captured(&blueprint, root) {
             if !result.passed {
                 push(
                     &mut out,
