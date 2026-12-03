@@ -13,6 +13,7 @@ pub mod place;
 /// The plan of a move: its preconditions.
 pub mod plan;
 mod plan_rust;
+mod plan_ts;
 /// `tidy`.
 pub mod tidy;
 /// The transaction: apply, verify, roll back.
@@ -22,8 +23,9 @@ mod verify;
 pub use coupling::Advice;
 pub use edits::lsp::{LspConfig, LspError};
 pub use edits::{EditSource, FileEdit, TextEdit, WorkspaceEdit};
-pub use error::{Precondition, RefactorError};
+pub use error::{Precondition, RefactorError, ScriptRef};
 pub use plan::{Language, MoveOp, Plan, PlanOptions};
+pub use plan_ts::TsMove;
 pub use txn::{Applied, TxnOptions};
 pub use verify::VerifySpec;
 
@@ -121,7 +123,14 @@ pub fn produce_edits(
     options: &MoveOptions,
 ) -> Result<(WorkspaceEdit, Vec<String>), RefactorError> {
     let mut notes = Vec::new();
-    if options.lsp != LspMode::Off {
+    let non_import_refs = plan.typescript.as_ref().map_or(0, |t| t.non_import_refs);
+    if non_import_refs > 0 {
+        notes.push(format!(
+            "{non_import_refs} reference(s) outside import statements, which a language server \
+             does not respell; using the syntax rewriter"
+        ));
+    }
+    if options.lsp != LspMode::Off && non_import_refs == 0 {
         let command = edits::lsp::command_for(model, plan.language);
         let config = LspConfig {
             command,
@@ -134,10 +143,25 @@ pub fn produce_edits(
                     plan.package_root.is_empty()
                         || f.file.starts_with(&format!("{}/", plan.package_root))
                 });
-                if inside {
-                    return Ok((edit, notes));
+                let checked = match plan.language {
+                    Language::TypeScript => plan_ts::check_edit(model, plan, &edit),
+                    _ => Ok(()),
+                };
+                match (inside, checked) {
+                    (true, Ok(())) => return Ok((edit, notes)),
+                    (false, _) => notes.push(
+                        "language server edited files outside the package; ignored".into(),
+                    ),
+                    (true, Err(why)) if options.lsp == LspMode::Require => {
+                        return Err(RefactorError::Edit(format!(
+                            "BONSAI_REQUIRE_LSP is set, and the language server's edit fails \
+                             Bonsai's check: {why}"
+                        )));
+                    }
+                    (true, Err(why)) => notes.push(format!(
+                        "language server's edit fails Bonsai's check ({why}); using the syntax rewriter"
+                    )),
                 }
-                notes.push("language server edited files outside the package; ignored".into());
             }
             Ok(None) => notes.push("language server has no edit for this move".into()),
             Err(e) if options.lsp == LspMode::Require => {

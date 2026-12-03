@@ -57,6 +57,7 @@ pub fn command_for(model: &RepoModel, language: Language) -> Vec<String> {
     let text = match (configured, language) {
         (Some(c), _) => c.as_str(),
         (None, Language::Rust) => "rust-analyzer",
+        (None, Language::TypeScript) => "typescript-language-server --stdio",
         (None, Language::Python) => {
             if on_path("basedpyright-langserver") {
                 "basedpyright-langserver --stdio"
@@ -374,6 +375,17 @@ pub fn parse_workspace_edit(
     }))
 }
 
+/// The LSP language id of a TypeScript or JavaScript file.
+fn script_language_id(path: &str) -> Option<&'static str> {
+    match crate::plan::ext(path) {
+        "ts" | "mts" | "cts" => Some("typescript"),
+        "tsx" => Some("typescriptreact"),
+        "js" | "mjs" | "cjs" => Some("javascript"),
+        "jsx" => Some("javascriptreact"),
+        _ => None,
+    }
+}
+
 /// Asks the server how a rename of `op.from` to `op.to` changes the other files. `Ok(None)`:
 /// the server has no answer (it returned null), which is how rust-analyzer treats a move
 /// to another directory.
@@ -407,6 +419,21 @@ pub fn rename_edits(
             "initialize",
         )?;
         client.notify("initialized", json!({}))?;
+        // tsserver answers only for files of a loaded project, and loads one when a file of
+        // it is opened.
+        if let Some(language_id) = script_language_id(&op.from) {
+            let text = std::fs::read_to_string(canon.join(&op.from))
+                .map_err(|e| LspError::Io(format!("{}: {e}", op.from)))?;
+            client.notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {
+                    "uri": path_to_uri(&canon.join(&op.from)),
+                    "languageId": language_id,
+                    "version": 1,
+                    "text": text,
+                }}),
+            )?;
+        }
         client.wait_ready(config.ready_timeout)?;
         let answer = client.request(
             "workspace/willRenameFiles",

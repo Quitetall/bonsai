@@ -222,6 +222,12 @@ fn package_of(model: &RepoModel, f: &str) -> Option<String> {
             return None;
         }
         Some(model.rust().packages[rf.package?].manifest.clone())
+    } else if crate::plan_ts::is_script(f) {
+        let tf = model.typescript().files.get(f)?;
+        if tf.role != FileRole::Source {
+            return None;
+        }
+        Some(model.typescript().packages[tf.package?].manifest.clone())
     } else {
         let pf = model.python().files.get(f)?;
         if pf.role != FileRole::Source {
@@ -242,7 +248,7 @@ fn per_dir<'a>(
         matches!(
             f.rsplit('/').next(),
             Some("lib.rs" | "main.rs" | "mod.rs" | "build.rs" | "__init__.py")
-        )
+        ) || (crate::plan::stem(f) == "index" && crate::plan_ts::is_script(f))
     };
     let mut per_dir: BTreeMap<String, usize> = BTreeMap::new();
     for n in near.into_iter().filter(|n| *n != file && !skeleton(n)) {
@@ -264,12 +270,14 @@ pub fn advise(model: &RepoModel, edges: &Edges, file: &str) -> Option<Advice> {
 
 /// Where a file that does not exist yet belongs, judged by what `text`, its intended contents,
 /// uses: the directories of its package holding the files it would import. `None` when `file`
-/// is not a `.rs` or `.py` path inside a package.
+/// is not a Rust, Python, TypeScript or JavaScript path inside a package.
 pub fn advise_draft(model: &RepoModel, file: &str, text: &str) -> Option<Advice> {
     let (mine, uses) = if file.ends_with(".rs") {
         rust_draft_uses(model, file, text)?
     } else if file.ends_with(".py") {
         python_draft_uses(model, file, text)?
+    } else if crate::plan_ts::is_script(file) {
+        typescript_draft_uses(model, file, text)?
     } else {
         return None;
     };
@@ -376,6 +384,37 @@ fn python_draft_uses(
         .cloned()
         .unwrap_or_default();
     Some((project.manifest.clone(), uses))
+}
+
+/// The package of a new TypeScript/JavaScript file and the files its imports resolve to,
+/// resolved with the draft added to the repository.
+fn typescript_draft_uses(
+    model: &RepoModel,
+    file: &str,
+    text: &str,
+) -> Option<(String, BTreeSet<String>)> {
+    let ts = model.typescript();
+    let (_, package) = bonsai_arch_lang::typescript::packages::owner(&ts.packages, file)?;
+    let mut files = model.files.clone();
+    files.push(file.to_string());
+    files.sort();
+    let read = |rel: &str| -> Option<String> {
+        if rel == file {
+            return Some(text.to_string());
+        }
+        match ts.files.get(rel) {
+            Some(f) => Some(f.text.to_string()),
+            None => std::fs::read_to_string(model.root.join(rel)).ok(),
+        }
+    };
+    let with_draft = bonsai_arch_lang::typescript::TypeScriptProject::load_with(&files, &read);
+    let uses = with_draft
+        .imports
+        .graph
+        .get(file)
+        .cloned()
+        .unwrap_or_default();
+    Some((package.manifest.clone(), uses))
 }
 
 fn verdict(file: &str, per_dir: BTreeMap<String, usize>, unmeasured: Option<String>) -> Advice {

@@ -219,6 +219,21 @@ impl<'a> Resolver<'a> {
         out
     }
 
+    /// The repository file `spec`, written in `from` under tsconfig `cfg`, names; else why
+    /// it names none.
+    pub fn resolve_file(
+        &self,
+        spec: &str,
+        from: &str,
+        cfg: Option<&TsConfig>,
+    ) -> Result<String, UnresolvedKind> {
+        match self.resolve(spec, from, cfg) {
+            Outcome::Resolved(file) => Ok(file),
+            Outcome::Missing => Err(UnresolvedKind::Missing),
+            Outcome::External => Err(UnresolvedKind::External),
+        }
+    }
+
     fn resolve(&self, spec: &str, from: &str, cfg: Option<&TsConfig>) -> Outcome {
         // A leading `#` starts a subpath import; elsewhere `?query` and `#hash` are bundler suffixes.
         let spec = match spec.starts_with('#') {

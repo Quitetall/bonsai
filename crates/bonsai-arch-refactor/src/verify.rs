@@ -14,7 +14,10 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone)]
 pub enum VerifySpec {
     /// The language default: `cargo check --all-targets` for Rust, `compileall` and a type
-    /// checker (when one is installed) for Python.
+    /// checker (when one is installed) for Python; for TypeScript/JavaScript,
+    /// `tsc --noEmit -p <tsconfig>` when the file has a `tsconfig.json` (`tsc` from
+    /// `node_modules/.bin` at or above the package, else from `PATH`), else `node --check` on
+    /// every changed JavaScript file. Without such a tool the move is refused.
     Default,
     /// A shell command run in the package directory (`--verify` or `[refactor] verify`).
     Shell(String),
@@ -108,12 +111,33 @@ fn run(
     }
 }
 
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(program).is_file()))
+}
+
 fn checker() -> Option<String> {
-    ["basedpyright", "pyright"].iter().find_map(|p| {
-        std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
-            .then(|| p.to_string())
-    })
+    ["basedpyright", "pyright"]
+        .iter()
+        .find(|p| on_path(p))
+        .map(|p| p.to_string())
+}
+
+/// `tsc` from `node_modules/.bin` in `dir` or a directory above it up to `root`, else from
+/// `PATH`, as `npx --no-install tsc` would find it.
+fn find_tsc(root: &Path, dir: &Path) -> Option<String> {
+    let mut at = Some(dir);
+    while let Some(d) = at {
+        let candidate = d.join("node_modules/.bin/tsc");
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+        if d == root {
+            break;
+        }
+        at = d.parent();
+    }
+    on_path("tsc").then(|| "tsc".to_string())
 }
 
 fn checker_errors(tool: &str, cwd: &Path, files: &[PathBuf]) -> Option<usize> {
@@ -151,6 +175,48 @@ impl Verifier<'_> {
             .collect()
     }
 
+    /// The default TypeScript/JavaScript commands, or why none can run.
+    fn script_commands(&self, touched_after: &[String]) -> Result<Vec<Vec<String>>, String> {
+        let config = self
+            .plan
+            .typescript
+            .as_ref()
+            .and_then(|t| t.tsconfig.as_ref());
+        if let Some(config) = config {
+            let tsc = find_tsc(self.root, &self.cwd()).ok_or_else(|| {
+                format!("`{config}` needs `tsc`, which is in no node_modules/.bin and not on PATH")
+            })?;
+            let path = self.root.join(config).to_string_lossy().into_owned();
+            return Ok(vec![vec![tsc, "--noEmit".into(), "-p".into(), path]]);
+        }
+        if !on_path("node") {
+            return Err("there is no tsconfig.json, and `node` is not on PATH".to_string());
+        }
+        touched_after
+            .iter()
+            .map(|f| match crate::plan::ext(f) {
+                "js" | "mjs" | "cjs" => Ok(vec![
+                    "node".to_string(),
+                    "--check".to_string(),
+                    self.root.join(f).to_string_lossy().into_owned(),
+                ]),
+                _ => Err(format!(
+                    "`{f}` has no tsconfig.json, and `node --check` reads only JavaScript"
+                )),
+            })
+            .collect()
+    }
+
+    /// Whether the check can run at all; `Err` says why not. Asked before anything is written.
+    pub fn ready(&self, touched_after: &[String]) -> Result<(), String> {
+        match (self.spec, self.plan.language) {
+            (VerifySpec::Default, Language::TypeScript) => {
+                self.script_commands(touched_after).map(|_| ())
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Measured before the change (Python's type-checker error count), over the files that
     /// exist now.
     pub fn baseline(&self, touched_before: &[String]) -> Baseline {
@@ -182,6 +248,22 @@ impl Verifier<'_> {
                     .to_vec();
                 run(&argv, &self.cwd(), abort, self.timeout)?;
                 Ok(argv.join(" "))
+            }
+            (VerifySpec::Default, Language::TypeScript) => {
+                let commands =
+                    self.script_commands(touched_after)
+                        .map_err(|why| VerifyFailure::Failed {
+                            command: "(no verifier)".to_string(),
+                            output: why,
+                        })?;
+                for argv in &commands {
+                    run(argv, &self.cwd(), abort, self.timeout)?;
+                }
+                let shown = match commands.first() {
+                    Some(argv) if argv.get(1).is_some_and(|a| a == "--noEmit") => argv.join(" "),
+                    _ => format!("node --check ({} file(s))", commands.len()),
+                };
+                Ok(shown)
             }
             (VerifySpec::Default, Language::Python) => {
                 let files = self.python_files(touched_after);

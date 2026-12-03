@@ -9,6 +9,21 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 - `bonsai place <path> --draft <file|->`: where a file that does not exist yet belongs,
   judged by what its intended contents import (Rust and Python). Prints whether the path
   fits or which directory of the same package holds more of what it uses.
+- TypeScript and JavaScript moves (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`) in `bonsai move`,
+  `place` (with `--draft`) and `tidy`, through the same transaction as Rust and Python. Every
+  relative specifier naming the moved file is respelled in its own style (static and type-only
+  imports, side-effect imports, `export … from`, `import()`, `require()`, `jest.mock`/`vi.mock`
+  and other module-path calls, `declare module`, `/// <reference path>`), as are the moved
+  file's own; a `paths` alias or `baseUrl` specifier is respelled when the same alias reaches the
+  new place. The whole repository's imports are re-resolved as they would be after the move
+  before anything is written. New refusals: `ExtensionChange`, `DestinationIndex` (and moving an
+  `index` file), `EntryPoint` (a `package.json` names the file), `UnrewritableReference` (a
+  package self-reference, a `#` import, an exact alias, an importer in another package, a plain
+  string naming the file), `ResolutionChange` (the destination would capture another import),
+  and `NoVerifier`. `typescript-language-server` is asked first (`[refactor] lsp.typescript`)
+  and its edit must pass the same resolution check. Default verify: `tsc --noEmit -p <tsconfig>`
+  (`tsc` from `node_modules/.bin` or `PATH`), else `node --check` on changed JavaScript; with
+  neither the move is refused.
 
 ## [1.0.0-rc.2] — 2026-12-03
 

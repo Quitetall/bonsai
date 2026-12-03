@@ -161,7 +161,26 @@ impl TypeScriptProject {
     }
 }
 
-fn skipped(path: &str) -> bool {
+impl TypeScriptProject {
+    /// The `tsconfig.json` (else `jsconfig.json`) that would own a file at `path`: the one
+    /// in the closest directory above it.
+    pub fn config_for(&self, path: &str) -> Option<String> {
+        let dirs: BTreeSet<&str> = self.configs.keys().map(String::as_str).collect();
+        nearest_config(&dirs, path)
+    }
+
+    /// The role a file at `path` would have by its name and place alone: `Build`, `Test`, or
+    /// `Source` inside a package (`Unwired` outside every package, since reachability is
+    /// not known for a path that holds no file).
+    pub fn role_at(&self, path: &str) -> FileRole {
+        let package = packages::owner(&self.packages, path).map(|(_, p)| p);
+        role(path, package, &BTreeSet::new())
+    }
+}
+
+/// Whether the adapter never reads `path` (a `node_modules`, `dist`, `build` or `.next`
+/// directory component).
+pub fn skipped(path: &str) -> bool {
     path.split('/').any(|c| SKIPPED_DIRS.contains(&c))
 }
 

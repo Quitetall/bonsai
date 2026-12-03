@@ -3,6 +3,27 @@
 use bonsai_arch_lang::FileRole;
 use std::fmt;
 
+/// A module reference in a script: where it is and how it is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptRef {
+    /// The file holding it.
+    pub file: String,
+    /// Its 1-based line.
+    pub line: u32,
+    /// The specifier as written.
+    pub spec: String,
+}
+
+impl ScriptRef {
+    pub(crate) fn boxed(file: impl Into<String>, line: u32, spec: impl Into<String>) -> Box<Self> {
+        Box::new(ScriptRef {
+            file: file.into(),
+            line,
+            spec: spec.into(),
+        })
+    }
+}
+
 /// A precondition that does not hold. Nothing has been touched when one is returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Precondition {
@@ -14,8 +35,44 @@ pub enum Precondition {
     BadPath(String),
     /// The source file is not part of the repository.
     SourceMissing(String),
-    /// Neither a Rust nor a Python source file.
+    /// Not a Rust, Python, TypeScript or JavaScript source file.
     UnsupportedLanguage(String),
+    /// The destination's extension differs from the source's (`.ts` to `.js`, `.js` to `.mjs`).
+    ExtensionChange {
+        /// The source path.
+        from: String,
+        /// The destination path.
+        to: String,
+    },
+    /// The destination's basename is `index.*`; importers would name its directory.
+    DestinationIndex(String),
+    /// A `package.json` names the file as an entry point (`main`, `exports`, …), which Bonsai
+    /// does not edit.
+    EntryPoint {
+        /// The manifest.
+        manifest: String,
+        /// The file.
+        file: String,
+    },
+    /// A reference to the moved file that Bonsai cannot respell for the new location.
+    UnrewritableReference {
+        /// Where, and as what.
+        at: Box<ScriptRef>,
+        /// Why it cannot be respelled.
+        why: String,
+    },
+    /// After the move, a reference that does not name the moved file would resolve to a
+    /// different file (the destination shadows or captures it).
+    ResolutionChange {
+        /// Where, and as what.
+        at: Box<ScriptRef>,
+        /// What it names now.
+        before: String,
+        /// What it would name after the move.
+        after: String,
+    },
+    /// No verifier exists for the default check; a move is never applied unverified.
+    NoVerifier(String),
     /// The destination already exists (a file, or a module of that name).
     DestinationExists(String),
     /// The destination's basename is `mod.rs`; the module name would come from its directory.
@@ -64,9 +121,36 @@ impl fmt::Display for Precondition {
             ),
             Precondition::BadPath(p) => write!(f, "`{p}` is not a path inside the repository"),
             Precondition::SourceMissing(p) => write!(f, "source `{p}` is not a file of the repository"),
-            Precondition::UnsupportedLanguage(p) => {
-                write!(f, "`{p}` is neither a Rust nor a Python source file")
-            }
+            Precondition::UnsupportedLanguage(p) => write!(
+                f,
+                "`{p}` is not a Rust, Python, TypeScript or JavaScript source file"
+            ),
+            Precondition::ExtensionChange { from, to } => write!(
+                f,
+                "`{from}` and `{to}` have different extensions; a move keeps the file's extension"
+            ),
+            Precondition::DestinationIndex(p) => write!(
+                f,
+                "destination `{p}` is an `index` file; importers would name its directory, so name the file explicitly"
+            ),
+            Precondition::EntryPoint { manifest, file } => write!(
+                f,
+                "`{manifest}` names `{file}` as an entry point; Bonsai does not edit package manifests"
+            ),
+            Precondition::UnrewritableReference { at, why } => write!(
+                f,
+                "`{}:{}` reaches the file as `{}`, which Bonsai cannot respell: {why}",
+                at.file, at.line, at.spec
+            ),
+            Precondition::ResolutionChange { at, before, after } => write!(
+                f,
+                "`{}:{}` imports `{}`, which names {before} now but would name {after} after the move",
+                at.file, at.line, at.spec
+            ),
+            Precondition::NoVerifier(why) => write!(
+                f,
+                "no verifier for this move ({why}); install one or set `[refactor] verify`"
+            ),
             Precondition::DestinationExists(p) => write!(
                 f,
                 "destination `{p}` already exists; a move never overwrites"

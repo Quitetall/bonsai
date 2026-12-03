@@ -85,7 +85,8 @@ bonsai place src/net/retry.rs --draft - < draft.rs
 
 The verdict is a few lines: the path fits, or a directory of the same package holds more of
 what the draft imports. For a file that exists, `bonsai place <path>` says whether it is in its
-coupled home. Either way no agent needs to read `bonsai.toml`. Rust and Python.
+coupled home. Either way no agent needs to read `bonsai.toml`. Rust, Python, TypeScript and
+JavaScript.
 
 ## Token cost
 
