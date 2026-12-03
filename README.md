@@ -80,7 +80,8 @@ bonsai apply a/x.rs b/x.rs --write   # …actually rewrite the references + move
 bonsai index --generate         # build a SCIP index (rust-analyzer) for dead-code/misplacement
 bonsai tidy                     # propose reference-safe moves from the misplacement signal
 bonsai ffi                      # stitch the Python↔Rust (PyO3) boundary SCIP can't see
-bonsai place src/foo.rs         # where does this belong? (coupling oracle; new or indexed file)
+bonsai place src/foo.rs         # where does this belong? (coupling oracle)
+bonsai place src/new.rs --draft new.rs   # …for a file not written yet, from its intended contents
 bonsai hook install             # install the automatic pre-commit gate (runs check on commit)
 bonsai github init --repo owner/repo
 bonsai github plan              # remote drift only; never mutates

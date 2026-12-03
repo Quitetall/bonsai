@@ -28,6 +28,8 @@ pub struct PlaceReport {
     pub proposal: Option<Proposal>,
     /// What the dependency graph was built from.
     pub sources: Vec<&'static str>,
+    /// The file does not exist yet; the advice comes from its draft contents.
+    pub draft: bool,
 }
 
 /// Production source files that tidy and place consider (crate roots and `__init__` are
@@ -103,5 +105,31 @@ pub fn place(
         advice,
         proposal,
         sources,
+        draft: false,
+    })
+}
+
+/// `place <file> --draft`: where a file that does not exist yet belongs, judged by what
+/// `text`, its intended contents, imports. `advice.proposal` names a better directory when
+/// one holds clearly more of what the draft uses.
+pub fn place_draft(model: &RepoModel, file: &str, text: &str) -> Result<PlaceReport, Precondition> {
+    if model.files.iter().any(|f| f == file) || model.root.join(file).exists() {
+        return Err(Precondition::DestinationExists(file.to_string()));
+    }
+    if !(file.ends_with(".rs") || file.ends_with(".py")) {
+        return Err(Precondition::UnsupportedLanguage(file.to_string()));
+    }
+    let advice = coupling::advise_draft(model, file, text)
+        .ok_or_else(|| Precondition::NoPackage(file.to_string()))?;
+    let sources = vec![if file.ends_with(".rs") {
+        "rust-syntax"
+    } else {
+        "python-imports"
+    }];
+    Ok(PlaceReport {
+        advice,
+        proposal: None,
+        sources,
+        draft: true,
     })
 }
