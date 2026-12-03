@@ -17,6 +17,7 @@ pub mod graph;
 pub mod hook;
 /// `bonsai index`.
 pub mod index;
+mod index_gen;
 /// `bonsai init`.
 pub mod init;
 /// `bonsai lean`.

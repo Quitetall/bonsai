@@ -208,7 +208,7 @@ impl RepoModel {
         let semantic = if indexes.is_empty() {
             None
         } else {
-            let index = bonsai_arch_scip::load(&indexes).map_err(LoadError::Scip)?;
+            let index = bonsai_arch_scip::load_under(root, &indexes).map_err(LoadError::Scip)?;
             Some(Semantic { indexes, index })
         };
         Ok(RepoModel {
