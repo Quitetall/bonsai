@@ -117,9 +117,15 @@ covers = ["records"]
 
 /// A repository with a verified, locked blueprint, laid out as LamQuant's is.
 fn locked_repo() -> Repo {
+    locked_repo_with(BLUEPRINT, |_| {})
+}
+
+/// [`locked_repo`] with another blueprint text, after `setup` has prepared the repository.
+fn locked_repo_with(blueprint: &str, setup: impl Fn(&Repo)) -> Repo {
     let repo = Repo::new();
+    setup(&repo);
     let dir = ".bonsai/blueprints";
-    repo.write(&format!("{dir}/demo.toml"), BLUEPRINT);
+    repo.write(&format!("{dir}/demo.toml"), blueprint);
     repo.bonsai(&[
         "blueprint",
         "verify",
@@ -194,4 +200,36 @@ fn witness_output_stays_out_of_the_json_report() {
             assert_openwarrant_report(&run);
         }
     }
+}
+
+/// `check --quiet` stays silent when a witness passes, and a failing witness's output reaches
+/// the finding instead of the terminal (1.0 only: legacy has no `--quiet`).
+#[test]
+fn quiet_check_captures_witness_output() {
+    if target() == Target::Legacy {
+        return;
+    }
+    let repo = locked_repo();
+    let run = repo.bonsai(&["check", "--quiet", "--root", "."]);
+    run.expect_code(0);
+    assert_eq!((run.stdout.as_str(), run.stderr.as_str()), ("", ""));
+
+    let guarded = BLUEPRINT.replace(
+        "command = \"echo witness-ran\"",
+        "command = \"echo witness-ran; test -f keep.txt\"",
+    );
+    let repo = locked_repo_with(&guarded, |r| {
+        r.write("keep.txt", "kept\n");
+    });
+    std::fs::remove_file(repo.path().join("keep.txt")).unwrap();
+    let run = repo.bonsai(&["check", "--quiet", "--root", "."]);
+    run.expect_code(1);
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr.contains("[blueprint-contract]")
+            && run.stderr.contains("witness 'says-hello' failed")
+            && run.stderr.contains("    witness-ran"),
+        "{}",
+        run.stderr
+    );
 }
