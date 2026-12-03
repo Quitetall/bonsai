@@ -5,6 +5,11 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+## [1.0.0-rc.2] — 2026-12-03
+
+The second release candidate of the 1.0 CLI (`crates/bonsai-arch`). 1.0.0-rc.1 (2026-12-02)
+switched the `bonsai` binary to it; the pre-1.0 binary is `bonsai-legacy` until 1.1.
+
 ### Added
 - `bonsai check --quiet`: prints nothing on a pass and only the violations on a failure;
   exit codes unchanged.
@@ -13,6 +18,9 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 ### Changed
 - `bonsai hook install` writes `bonsai check --staged --quiet`, so a clean commit prints
   nothing. A hook installed by an earlier version is still recognised and removed.
+- `bonsai check` captures blueprint witness output: a passing witness prints nothing, and
+  a failing one carries the last 20 lines of its output in its `blueprint-contract`
+  finding. `bonsai blueprint verify` still streams it to stderr.
 
 ## [0.3.0] — 2026-12-02
 
