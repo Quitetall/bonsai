@@ -1,6 +1,6 @@
 [package]
 name = "bonsai-arch-engine"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -10,10 +10,10 @@ keywords = ["architecture", "lint", "static-analysis"]
 categories = ["development-tools"]
 
 [dependencies]
-bonsai-arch-config = { path = "../bonsai-arch-config", version = "=1.0.0-rc.2" }
-bonsai-arch-core = { path = "../bonsai-arch-core", version = "=1.0.0-rc.2" }
-bonsai-arch-model = { path = "../bonsai-arch-model", version = "=1.0.0-rc.2" }
-bonsai-arch-rules = { path = "../bonsai-arch-rules", version = "=1.0.0-rc.2" }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=1.0.0-rc.3" }
+bonsai-arch-core = { path = "../bonsai-arch-core", version = "=1.0.0-rc.3" }
+bonsai-arch-model = { path = "../bonsai-arch-model", version = "=1.0.0-rc.3" }
+bonsai-arch-rules = { path = "../bonsai-arch-rules", version = "=1.0.0-rc.3" }
 
 [dev-dependencies]
 tempfile = { workspace = true }

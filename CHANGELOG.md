@@ -5,9 +5,11 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+## [1.0.0-rc.3] — 2026-12-03
+
 ### Added
 - `bonsai place <path> --draft <file|->`: where a file that does not exist yet belongs,
-  judged by what its intended contents import (Rust and Python). Prints whether the path
+  judged by what its intended contents import (Rust, Python, TypeScript and JavaScript). Prints whether the path
   fits or which directory of the same package holds more of what it uses.
 - `bonsai index --generate` indexes every Cargo workspace in the repository, not only the
   root one: `rust-analyzer scip` per workspace (`--jobs`, default 2), written to
