@@ -5,7 +5,9 @@
 //!
 //! - binaries' `main`, and every item of test, bench, example and build files;
 //! - the public API of library packages: `pub` items reachable from the crate root, or named
-//!   by a `pub use`;
+//!   by a `pub use`. A package marked `publish = false` has no users outside the repository,
+//!   so its public API is a root only while some Rust package is unindexed; once every one
+//!   is indexed, an internal `pub` item must be reached like any other;
 //! - trait declarations and everything implementing a trait;
 //! - `extern` items, `#[no_mangle]`, and items with an attribute that registers them
 //!   (`#[tokio::main]`, `#[pyfunction]`, …);
@@ -38,6 +40,9 @@ pub struct DeadItem {
     pub file: String,
     /// 1-based line of the definition.
     pub line: u32,
+    /// Public API of a `publish = false` crate: it is dead because no package in the
+    /// repository uses it, although it is `pub`.
+    pub internal_api: bool,
 }
 
 /// What the rules need to know about one file.
@@ -50,6 +55,8 @@ struct FileView<'a> {
     bases: Vec<Vec<String>>,
     /// Rust `pub use` names (or `*`) of the file's package.
     exports: Option<Arc<BTreeSet<String>>>,
+    /// The file's package is `publish = false`: nothing outside the repository uses its API.
+    internal: bool,
     python_or_ts: bool,
     items: Vec<Item>,
     /// Spans (start line, end line) of the file's trait `impl` blocks and trait declarations.
@@ -63,6 +70,8 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
     }
     let index = &model.semantic.as_ref()?.index;
     let views = views(model);
+    // An unindexed Rust package could be the only user of an internal crate's API.
+    let internal_api_judged = coverage.unindexed().all(|p| p.lang != "rust");
     let string_refs: BTreeSet<&str> = views
         .iter()
         .flat_map(|v| &v.items)
@@ -107,7 +116,7 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
             let Some(&(id, symbol)) = found else { continue };
             taken.insert(id);
             ranges.push((item.span.start_line, item.span.end_line, id));
-            if is_root(view, item, symbol, &string_refs) {
+            if is_root(view, item, symbol, &string_refs, internal_api_judged) {
                 roots.insert(id);
             } else if is_candidate(item) {
                 candidates.push((
@@ -117,6 +126,9 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
                         kind: item.kind,
                         file: view.path.clone(),
                         line: symbol.line,
+                        internal_api: view.internal
+                            && item.visibility == Visibility::Public
+                            && public_api(view, item),
                     },
                 ));
             }
@@ -208,6 +220,7 @@ fn is_root(
     item: &Item,
     symbol: &Symbol,
     string_refs: &BTreeSet<&str>,
+    internal_api_judged: bool,
 ) -> bool {
     let in_trait_impl = view
         .trait_impls
@@ -238,7 +251,9 @@ fn is_root(
     if item.attrs.iter().any(|a| registers(a)) {
         return true;
     }
-    item.visibility == Visibility::Public && public_api(view, item)
+    item.visibility == Visibility::Public
+        && public_api(view, item)
+        && !(view.internal && internal_api_judged)
 }
 
 /// Attributes that change nothing about whether the item is used.
@@ -279,14 +294,50 @@ fn registers(attr: &str) -> bool {
 }
 
 /// Whether a `pub` item of a library is reachable from outside: its module chain is public,
-/// or a `pub use` names it.
+/// a `pub use` names it, or it belongs to an inherent `impl` of a type that is itself public
+/// API (a type re-exported from a private module carries its methods and constants along).
 fn public_api(view: &FileView<'_>, item: &Item) -> bool {
-    let Some(tree) = view.tree else { return false };
-    let exported = view
-        .exports
+    if view.tree.is_none() {
+        return false;
+    }
+    if let Some(ty) = impl_self_type(view, item) {
+        if let Some(def) = view.items.iter().find(|i| {
+            i.name == ty
+                && matches!(
+                    i.kind,
+                    ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::TypeAlias
+                )
+        }) {
+            return def.visibility == Visibility::Public && path_public(view, def);
+        }
+        return exported(view, ty);
+    }
+    path_public(view, item)
+}
+
+/// The type named by the inherent `impl` block around `item`, generics and path stripped.
+fn impl_self_type<'v>(view: &'v FileView<'_>, item: &Item) -> Option<&'v str> {
+    let block = view.items.iter().find(|i| {
+        i.kind == ItemKind::Impl
+            && i.trait_name.is_none()
+            && i.inline_modules == item.inline_modules
+            && i.span.start_line < item.span.start_line
+            && item.span.end_line <= i.span.end_line
+    })?;
+    let ty = block.name.split('<').next().unwrap_or(&block.name).trim();
+    Some(ty.rsplit("::").next().unwrap_or(ty))
+}
+
+fn exported(view: &FileView<'_>, name: &str) -> bool {
+    view.exports
         .as_ref()
-        .is_some_and(|names| names.contains("*") || names.contains(item.name.as_str()));
-    exported
+        .is_some_and(|names| names.contains("*") || names.contains(name))
+}
+
+/// The item's module chain is public, or a `pub use` names it.
+fn path_public(view: &FileView<'_>, item: &Item) -> bool {
+    let Some(tree) = view.tree else { return false };
+    exported(view, &item.name)
         || view.bases.iter().any(|base| {
             let mut path = base.clone();
             path.extend(item.inline_modules.iter().cloned());
@@ -343,6 +394,7 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
                 })
                 .unwrap_or_default(),
             exports: f.package.and_then(|i| exports.get(&i).cloned()),
+            internal: f.package.is_some_and(|i| rust.packages[i].unpublished),
             python_or_ts: false,
             trait_impls: items
                 .iter()
@@ -374,6 +426,7 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
             tree: None,
             bases: Vec::new(),
             exports: None,
+            internal: false,
             python_or_ts: true,
             items,
             trait_impls: Vec::new(),
@@ -447,6 +500,89 @@ mod tests {
         let dead = dead_code(&m, &coverage).unwrap();
         let names: Vec<_> = dead.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["shadow", "orphan", "unused_private"]);
+    }
+
+    /// An internal library (`publish = false`) used by a binary in the same repository: its
+    /// public items are judged by use once every Rust package is indexed.
+    fn internal_api(publish: &str, index_app: bool) -> Vec<String> {
+        let app_main = ("e#main", "main", "app/src/main.rs", 1);
+        let mut symbols = vec![
+            ("e#used", "used", "core/src/lib.rs", 1),
+            ("e#unused", "unused", "core/src/lib.rs", 2),
+        ];
+        if index_app {
+            symbols.push(app_main);
+        }
+        let mut m = model(
+            &[
+                (
+                    "core/Cargo.toml",
+                    &format!("[package]\nname = \"core\"\n{publish}"),
+                ),
+                ("core/src/lib.rs", "pub fn used() {}\npub fn unused() {}\n"),
+                (
+                    "app/Cargo.toml",
+                    "[package]\nname = \"app\"\npublish = false\n",
+                ),
+                ("app/src/main.rs", "fn main() {\n    core::used();\n}\n"),
+            ],
+            &symbols,
+        );
+        let index = &mut m.semantic.as_mut().unwrap().index;
+        index
+            .refs
+            .entry("e#main".to_string())
+            .or_default()
+            .insert("e#used".to_string());
+        let coverage = crate::coverage::coverage(&m);
+        dead_code(&m, &coverage)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect()
+    }
+
+    #[test]
+    fn unused_public_items_of_an_internal_crate_are_dead() {
+        assert_eq!(internal_api("publish = false\n", true), ["unused"]);
+    }
+
+    #[test]
+    fn a_published_crate_keeps_its_whole_api() {
+        assert!(internal_api("", true).is_empty());
+    }
+
+    #[test]
+    fn an_unindexed_package_keeps_internal_api_alive() {
+        // `app` is unindexed, so it could be the user of anything in `core`.
+        assert!(internal_api("publish = false\n", false).is_empty());
+    }
+
+    #[test]
+    fn methods_of_a_re_exported_type_are_public_api() {
+        let m = model(
+            &[
+                ("Cargo.toml", "[package]\nname = \"p\"\n"),
+                ("src/lib.rs", "mod model;\npub use model::Realm;\n"),
+                (
+                    "src/model.rs",
+                    "pub struct Realm;\n\nimpl Realm {\n    pub const KNOWN: u32 = 1;\n    pub fn is_known(&self) -> bool {\n        true\n    }\n    fn helper(&self) {}\n}\n\npub struct Hidden;\n\nimpl Hidden {\n    pub fn lost(&self) {}\n}\n",
+                ),
+            ],
+            &[
+                ("e#realm", "Realm", "src/model.rs", 1),
+                ("e#known", "KNOWN", "src/model.rs", 4),
+                ("e#is_known", "is_known", "src/model.rs", 5),
+                ("e#helper", "helper", "src/model.rs", 8),
+                ("e#hidden", "Hidden", "src/model.rs", 11),
+                ("e#lost", "lost", "src/model.rs", 14),
+            ],
+        );
+        let coverage = crate::coverage::coverage(&m);
+        let dead = dead_code(&m, &coverage).unwrap();
+        let names: Vec<_> = dead.iter().map(|d| d.name.as_str()).collect();
+        // `Hidden` lives in a private module and nothing re-exports it.
+        assert_eq!(names, ["helper", "Hidden", "lost"]);
     }
 
     #[test]

@@ -77,7 +77,7 @@ bonsai check                    # fail-closed gate: tree invariants + leanness-m
 bonsai check --quiet            # …silent on a pass, only the violations on a failure (hooks, agents)
 bonsai diff  a/x.rs  b/x.rs     # reference-safe move as a DRY-RUN diff (mutates nothing)
 bonsai apply a/x.rs b/x.rs --write   # …actually rewrite the references + move the file
-bonsai index --generate         # build a SCIP index (rust-analyzer) for dead-code/misplacement
+bonsai index --generate         # SCIP-index every Cargo workspace (rust-analyzer) for dead-code/misplacement
 bonsai tidy                     # propose reference-safe moves from the misplacement signal
 bonsai ffi                      # stitch the Python↔Rust (PyO3) boundary SCIP can't see
 bonsai place src/foo.rs         # where does this belong? (coupling oracle)

@@ -402,6 +402,7 @@ dependencies = [
  "bonsai-legacy",
  "protobuf",
  "scip",
+ "tempfile",
 ]
 
 [[package]]
