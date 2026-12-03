@@ -5,6 +5,11 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+### Added
+- `bonsai place <path> --draft <file|->`: where a file that does not exist yet belongs,
+  judged by what its intended contents import (Rust and Python). Prints whether the path
+  fits or which directory of the same package holds more of what it uses.
+
 ## [1.0.0-rc.2] — 2026-12-03
 
 The second release candidate of the 1.0 CLI (`crates/bonsai-arch`). 1.0.0-rc.1 (2026-12-02)

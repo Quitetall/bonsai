@@ -77,10 +77,15 @@ hook at the latest.
 
 ## 4. Let agents ask instead of read
 
-After writing a file, an agent can run `bonsai place <path>`: a few lines ending in a verdict,
-either "already in its coupled home" or the directory it belongs in. No agent needs to read
-`bonsai.toml`. In 1.0, `place` judges files that exist; advice for a file not yet written is
-planned for 1.1.
+Before writing a new file, an agent can pass its intended contents to `bonsai place`:
+
+```sh
+bonsai place src/net/retry.rs --draft - < draft.rs
+```
+
+The verdict is a few lines: the path fits, or a directory of the same package holds more of
+what the draft imports. For a file that exists, `bonsai place <path>` says whether it is in its
+coupled home. Either way no agent needs to read `bonsai.toml`. Rust and Python.
 
 ## Token cost
 
@@ -88,5 +93,5 @@ planned for 1.1.
 |---|---|
 | CI or the pre-commit hook only | 0; failures reach a person or CI |
 | `--quiet` hooks (above) | 0 on a pass; a few lines per violation |
-| `bonsai place` after writing a file | a few lines |
+| `bonsai place --draft` before writing a file | a few lines |
 | `bonsai conform` (planned, 1.3) | 0 for placement drift, repaired without the agent |

@@ -2,7 +2,7 @@
 
 use super::mv::OutFormat;
 use bonsai_arch_model::RepoModel;
-use bonsai_arch_refactor::place::{place, PlaceReport};
+use bonsai_arch_refactor::place::{place, place_draft, PlaceReport};
 use bonsai_arch_refactor::PlanOptions;
 use serde_json::json;
 use std::path::PathBuf;
@@ -13,6 +13,10 @@ use std::process::ExitCode;
 pub struct Args {
     /// The file to place.
     file: String,
+    /// The file does not exist yet: judge it by these intended contents (a path, or `-` for
+    /// stdin) instead.
+    #[arg(long, value_name = "PATH")]
+    draft: Option<PathBuf>,
     /// Repository root.
     #[arg(long, default_value = ".")]
     root: PathBuf,
@@ -46,9 +50,32 @@ fn print_text(r: &PlaceReport) {
     if let Some(why) = &a.unmeasured {
         println!("  not measured: {why}");
     }
+    if r.draft {
+        match &a.proposal {
+            Some(dir) => {
+                println!("  verdict: put it in `{dir}` instead, beside more of what it uses")
+            }
+            None if a.unmeasured.is_some() => {
+                println!(
+                    "  verdict: no evidence either way; `{}` is fine",
+                    a.current_dir
+                )
+            }
+            None => println!("  verdict: `{}` fits", a.current_dir),
+        }
+        return;
+    }
     match &r.proposal {
         Some(p) => println!("  verdict: {}", verdict_line(p)),
         None => println!("  verdict: already in its coupled home: {}", a.current_dir),
+    }
+}
+
+fn read_draft(path: &std::path::Path) -> std::io::Result<String> {
+    if path.as_os_str() == "-" {
+        std::io::read_to_string(std::io::stdin())
+    } else {
+        std::fs::read_to_string(path)
     }
 }
 
@@ -56,7 +83,14 @@ fn print_text(r: &PlaceReport) {
 pub fn run(args: &Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let model = RepoModel::load(&args.root)?;
     let file = bonsai_arch_refactor::plan::clean_rel(&args.root, &args.file);
-    let report = file.and_then(|f| place(&model, &f, &PlanOptions::default()));
+    let report = match &args.draft {
+        Some(path) => {
+            let text = read_draft(path)
+                .map_err(|e| format!("reading the draft {}: {e}", path.display()))?;
+            file.and_then(|f| place_draft(&model, &f, &text))
+        }
+        None => file.and_then(|f| place(&model, &f, &PlanOptions::default())),
+    };
     match report {
         Ok(r) => {
             match args.format {
@@ -65,6 +99,8 @@ pub fn run(args: &Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
                     "{}",
                     json!({
                         "ok": true,
+                        "draft": r.draft,
+                        "suggested_dir": r.advice.proposal,
                         "file": r.advice.file,
                         "current_dir": r.advice.current_dir,
                         "ranking": r.advice.ranking,

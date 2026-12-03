@@ -198,22 +198,7 @@ pub struct Advice {
 /// Neighbours of `file` (either direction) that are production files of the same package,
 /// per directory.
 fn neighbours(model: &RepoModel, edges: &Edges, file: &str) -> BTreeMap<String, usize> {
-    let package_of = |f: &str| -> Option<String> {
-        if f.ends_with(".rs") {
-            let rf = model.rust().files.get(f)?;
-            if rf.role != FileRole::Source {
-                return None;
-            }
-            Some(model.rust().packages[rf.package?].manifest.clone())
-        } else {
-            let pf = model.python().files.get(f)?;
-            if pf.role != FileRole::Source {
-                return None;
-            }
-            Some(model.python().projects[pf.project?].manifest.clone())
-        }
-    };
-    let Some(mine) = package_of(file) else {
+    let Some(mine) = package_of(model, file) else {
         return BTreeMap::new();
     };
     let mut near: BTreeSet<&str> = edges
@@ -226,15 +211,42 @@ fn neighbours(model: &RepoModel, edges: &Edges, file: &str) -> BTreeMap<String, 
             .filter(|(_, tos)| tos.contains(file))
             .map(|(f, _)| f.as_str()),
     );
-    let mut per_dir: BTreeMap<String, usize> = BTreeMap::new();
+    per_dir(model, &mine, file, near)
+}
+
+/// The manifest of the package a production source file belongs to.
+fn package_of(model: &RepoModel, f: &str) -> Option<String> {
+    if f.ends_with(".rs") {
+        let rf = model.rust().files.get(f)?;
+        if rf.role != FileRole::Source {
+            return None;
+        }
+        Some(model.rust().packages[rf.package?].manifest.clone())
+    } else {
+        let pf = model.python().files.get(f)?;
+        if pf.role != FileRole::Source {
+            return None;
+        }
+        Some(model.python().projects[pf.project?].manifest.clone())
+    }
+}
+
+/// Counts, per directory, the files of `near` that are production files of package `mine`.
+fn per_dir<'a>(
+    model: &RepoModel,
+    mine: &str,
+    file: &str,
+    near: impl IntoIterator<Item = &'a str>,
+) -> BTreeMap<String, usize> {
     let skeleton = |f: &str| {
         matches!(
             f.rsplit('/').next(),
             Some("lib.rs" | "main.rs" | "mod.rs" | "build.rs" | "__init__.py")
         )
     };
+    let mut per_dir: BTreeMap<String, usize> = BTreeMap::new();
     for n in near.into_iter().filter(|n| *n != file && !skeleton(n)) {
-        if package_of(n).as_deref() == Some(mine.as_str()) {
+        if package_of(model, n).as_deref() == Some(mine) {
             *per_dir.entry(parent(n).to_string()).or_default() += 1;
         }
     }
@@ -244,6 +256,129 @@ fn neighbours(model: &RepoModel, edges: &Edges, file: &str) -> BTreeMap<String, 
 /// The coupling verdict for one file. `None` when the file is not a movable source file.
 pub fn advise(model: &RepoModel, edges: &Edges, file: &str) -> Option<Advice> {
     let per_dir = neighbours(model, edges, file);
+    let unmeasured = (edges.get(file).is_none_or(BTreeSet::is_empty)
+        && !edges.values().any(|t| t.contains(file)))
+    .then(|| "no dependency edge touches this file".to_string());
+    Some(verdict(file, per_dir, unmeasured))
+}
+
+/// Where a file that does not exist yet belongs, judged by what `text`, its intended contents,
+/// uses: the directories of its package holding the files it would import. `None` when `file`
+/// is not a `.rs` or `.py` path inside a package.
+pub fn advise_draft(model: &RepoModel, file: &str, text: &str) -> Option<Advice> {
+    let (mine, uses) = if file.ends_with(".rs") {
+        rust_draft_uses(model, file, text)?
+    } else if file.ends_with(".py") {
+        python_draft_uses(model, file, text)?
+    } else {
+        return None;
+    };
+    let unmeasured = uses
+        .is_empty()
+        .then(|| "the draft uses no other file".to_string());
+    let per_dir = per_dir(model, &mine, file, uses.iter().map(String::as_str));
+    Some(verdict(file, per_dir, unmeasured))
+}
+
+/// The package of a new `.rs` file and the files its `use` paths reach, resolved as if it were
+/// a module of its directory's module.
+fn rust_draft_uses(
+    model: &RepoModel,
+    file: &str,
+    text: &str,
+) -> Option<(String, BTreeSet<String>)> {
+    let rust = model.rust();
+    let (index, package) = rust
+        .packages
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.contains(file))
+        .max_by_key(|(_, p)| p.root.len())?;
+    let dir = parent(file);
+    let stem = file.rsplit('/').next()?.strip_suffix(".rs")?;
+    // The library's module tree first: a new source file most often joins the library.
+    let mut trees: Vec<(&String, &bonsai_arch_lang::rust::modules::ModuleTree)> = rust
+        .crates
+        .iter()
+        .filter(|((i, _), _)| *i == index)
+        .map(|((_, root), tree)| (root, tree))
+        .collect();
+    let lib = package.lib().map(|t| t.root_file.as_str());
+    trees.sort_by_key(|(root, _)| Some(root.as_str()) != lib);
+    let (tree, mut module) = trees.into_iter().find_map(|(root, tree)| {
+        let parent_module = tree.modules.iter().filter(|m| !m.inline).find_map(|m| {
+            let name = m.file.rsplit('/').next().unwrap_or(&m.file);
+            if m.file == format!("{dir}/mod.rs")
+                || m.file == format!("{dir}.rs")
+                || (m.file == *root && parent(&m.file) == dir)
+            {
+                Some(m.path.clone())
+            } else if parent(&m.file) == dir && !matches!(name, "mod.rs" | "lib.rs" | "main.rs") {
+                Some(m.path[..m.path.len().saturating_sub(1)].to_vec())
+            } else {
+                None
+            }
+        })?;
+        Some((tree, parent_module))
+    })?;
+    module.push(stem.to_string());
+    let by_path: BTreeMap<&[String], &str> = tree
+        .modules
+        .iter()
+        .map(|m| (m.path.as_slice(), m.file.as_str()))
+        .collect();
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_rust::LANGUAGE.into())
+        .expect("tree-sitter-rust matches the tree-sitter version");
+    let parsed = parser.parse(text, None)?;
+    let mut paths = Vec::new();
+    collect_paths(parsed.root_node(), text, &mut paths);
+    let uses = paths
+        .iter()
+        .filter_map(|p| resolve(p, &module, &by_path))
+        .filter(|t| *t != file)
+        .map(str::to_string)
+        .collect();
+    Some((package.manifest.clone(), uses))
+}
+
+/// The project of a new `.py` file and the files its imports resolve to, resolved with the
+/// draft added to the repository.
+fn python_draft_uses(
+    model: &RepoModel,
+    file: &str,
+    text: &str,
+) -> Option<(String, BTreeSet<String>)> {
+    let python = model.python();
+    let project = python
+        .projects
+        .iter()
+        .filter(|p| p.contains(file))
+        .max_by_key(|p| p.root.len())?;
+    let mut files = model.files.clone();
+    files.push(file.to_string());
+    files.sort();
+    let read = |rel: &str| -> Option<String> {
+        if rel == file {
+            return Some(text.to_string());
+        }
+        match python.files.get(rel) {
+            Some(f) => Some(f.text.to_string()),
+            None => std::fs::read_to_string(model.root.join(rel)).ok(),
+        }
+    };
+    let with_draft = bonsai_arch_lang::python::PythonProject::load_with(&files, &read);
+    let uses = with_draft
+        .imports
+        .graph
+        .get(file)
+        .cloned()
+        .unwrap_or_default();
+    Some((project.manifest.clone(), uses))
+}
+
+fn verdict(file: &str, per_dir: BTreeMap<String, usize>, unmeasured: Option<String>) -> Advice {
     let current_dir = parent(file).to_string();
     let current_score = per_dir.get(&current_dir).copied().unwrap_or(0);
     let mut ranking: Vec<(String, usize)> = per_dir.into_iter().collect();
@@ -252,15 +387,12 @@ pub fn advise(model: &RepoModel, edges: &Edges, file: &str) -> Option<Advice> {
         .first()
         .filter(|(dir, score)| *dir != current_dir && *score >= 2 && *score > current_score * 2)
         .map(|(dir, _)| dir.clone());
-    let unmeasured = (edges.get(file).is_none_or(BTreeSet::is_empty)
-        && !edges.values().any(|t| t.contains(file)))
-    .then(|| "no dependency edge touches this file".to_string());
-    Some(Advice {
+    Advice {
         file: file.to_string(),
         current_dir,
         current_score,
         ranking,
         proposal,
         unmeasured,
-    })
+    }
 }
