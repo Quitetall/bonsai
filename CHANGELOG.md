@@ -9,6 +9,18 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 - `bonsai place <path> --draft <file|->`: where a file that does not exist yet belongs,
   judged by what its intended contents import (Rust and Python). Prints whether the path
   fits or which directory of the same package holds more of what it uses.
+- `bonsai index --generate` indexes every Cargo workspace in the repository, not only the
+  root one: `rust-analyzer scip` per workspace (`--jobs`, default 2), written to
+  `.bonsai/indexes/rust-<dir>.scip`. Indexes of nested workspaces are rebased onto the
+  repository root when loaded (`metadata.project_root`), so their files count as covered.
+- `dead-code` judges the public API of `publish = false` crates by use once every Rust
+  package is indexed: nothing outside the repository can use it, so a `pub` item nothing in
+  the repository reaches is reported, with its own message. While any Rust package is
+  unindexed, that API stays a root.
+
+### Fixed
+- `dead-code` treated public methods and constants of a type re-exported from a private
+  module (`mod model; pub use model::Realm;`) as unreachable; they are public API.
 
 ## [1.0.0-rc.2] — 2026-12-03
 

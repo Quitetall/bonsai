@@ -116,9 +116,10 @@ pub fn run(root: &Path, action: Action) -> Result<()> {
                 let bytes = std::fs::read(&path)
                     .map_err(|e| format!("reading SCIP index {}: {e}", path.display()))?;
                 let digest = format!("b3:{}", blake3::hash(&bytes).to_hex());
-                let index = bonsai_arch_scip::load(std::slice::from_ref(&path)).map_err(|e| {
-                    format!("parsing SCIP index {}: {}", e.path.display(), e.message)
-                })?;
+                let index = bonsai_arch_scip::load_under(root, std::slice::from_ref(&path))
+                    .map_err(|e| {
+                        format!("parsing SCIP index {}: {}", e.path.display(), e.message)
+                    })?;
                 let locator = path.strip_prefix(root).unwrap_or(&path).to_string_lossy();
                 facts.extend(facts_from_scip(&index, &locator, &digest));
             }

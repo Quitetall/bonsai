@@ -1,7 +1,7 @@
 //! `bonsai index`: statistics of the repository's SCIP indexes.
 
 use super::dead::dead_symbols;
-use bonsai_arch_scip::{discover, load};
+use bonsai_arch_scip::{discover, load_under};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -15,9 +15,13 @@ pub struct Args {
     /// Path to one `.scip` file (default: every index under the root).
     #[arg(long)]
     scip: Option<PathBuf>,
-    /// Generate the index first via `rust-analyzer scip .`.
+    /// Generate the indexes first: `rust-analyzer scip` for every Cargo workspace in the
+    /// repository, written to `.bonsai/indexes/rust-<dir>.scip`.
     #[arg(long)]
     generate: bool,
+    /// Workspaces indexed at once by `--generate`.
+    #[arg(long, default_value_t = 2)]
+    jobs: usize,
 }
 
 /// Runs `bonsai index`: symbols, reference edges, the most-referenced symbols and the
@@ -25,18 +29,31 @@ pub struct Args {
 pub fn run(args: &Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let root = &args.root;
     if args.generate {
-        println!("bonsai index: rust-analyzer scip {}", root.display());
-        let status = std::process::Command::new("rust-analyzer")
-            .arg("scip")
-            .arg(".")
-            .current_dir(root)
-            .status()
-            .map_err(|e| {
-                format!("running `rust-analyzer scip .` (is rust-analyzer installed?): {e}")
-            })?;
-        if !status.success() {
-            return Err("rust-analyzer scip failed".into());
+        let model = bonsai_arch_model::RepoModel::load(root)?;
+        let manifests: Vec<&str> = model
+            .files
+            .iter()
+            .map(String::as_str)
+            .filter(|f| *f == "Cargo.toml" || f.ends_with("/Cargo.toml"))
+            .collect();
+        let workspaces = super::index_gen::workspace_roots(root, &manifests);
+        if workspaces.is_empty() {
+            return Err("no Cargo workspace to index (cargo metadata found none)".into());
         }
+        println!(
+            "bonsai index: generating {} workspace index(es), {} at a time",
+            workspaces.len(),
+            args.jobs.max(1)
+        );
+        let written = super::index_gen::generate(root, &workspaces, args.jobs)?;
+        if written.is_empty() {
+            return Err("rust-analyzer indexed no workspace".into());
+        }
+        println!(
+            "bonsai index: wrote {} of {} index(es)",
+            written.len(),
+            workspaces.len()
+        );
     }
     let indexes = match &args.scip {
         Some(path) => vec![path.clone()],
@@ -58,8 +75,8 @@ pub fn run(args: &Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let graph =
-        load(&indexes).map_err(|e| format!("parsing {} SCIP index(es): {e}", indexes.len()))?;
+    let graph = load_under(root, &indexes)
+        .map_err(|e| format!("parsing {} SCIP index(es): {e}", indexes.len()))?;
     let files: std::collections::BTreeSet<&String> =
         graph.symbols.values().map(|s| &s.file).collect();
     let edges: usize = graph.refs.values().map(|s| s.len()).sum();

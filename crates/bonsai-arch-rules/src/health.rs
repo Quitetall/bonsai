@@ -86,7 +86,21 @@ fn duplicates(m: &Measurement, near: &[NearDup], out: &mut Vec<Finding>) {
 
 fn structure(m: &Measurement, out: &mut Vec<Finding>) {
     for item in m.dead.iter().flatten() {
-        out.push(
+        let finding = if item.internal_api {
+            Finding::new(
+                &DEAD_CODE,
+                format!(
+                    "`{}` is public, but its crate is `publish = false` and nothing in the \
+                     repository uses it",
+                    item.name
+                ),
+                Location::at(item.file.clone(), item.line),
+            )
+            .with_fix(
+                "remove it, or record why it is kept with `#[allow(dead_code)]` and a comment \
+                 (another repository depends on this crate, say)",
+            )
+        } else {
             Finding::new(
                 &DEAD_CODE,
                 format!(
@@ -95,8 +109,9 @@ fn structure(m: &Measurement, out: &mut Vec<Finding>) {
                 ),
                 Location::at(item.file.clone(), item.line),
             )
-            .with_fix("remove it, or record why it is kept"),
-        );
+            .with_fix("remove it, or record why it is kept")
+        };
+        out.push(finding);
     }
     for mp in m.misplaced.iter().flatten() {
         out.push(
