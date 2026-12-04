@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "blake3",
  "bonsai-arch-blueprint",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-blueprint"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "blake3",
  "bonsai-arch-config",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-config"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "bonsai-legacy",
  "serde",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-core"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "bonsai-legacy",
  "serde",
@@ -307,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-engine"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "bonsai-arch-config",
  "bonsai-arch-core",
@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-facts"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "async-graphql",
  "blake3",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-lang"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "bonsai-legacy",
  "ignore",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-model"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "blake3",
  "bonsai-arch-config",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-refactor"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "blake3",
  "bonsai-arch-config",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-rules"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "bonsai-arch-blueprint",
  "bonsai-arch-config",
@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-scip"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "bonsai-legacy",
  "protobuf",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-github"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 dependencies = [
  "anyhow",
  "bonsai-arch-config",

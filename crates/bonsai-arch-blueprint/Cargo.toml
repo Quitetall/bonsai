@@ -1,6 +1,6 @@
 [package]
 name = "bonsai-arch-blueprint"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,7 +11,7 @@ categories = ["development-tools"]
 
 [dependencies]
 blake3 = { workspace = true }
-bonsai-arch-config = { path = "../bonsai-arch-config", version = "=1.0.0-rc.3" }
+bonsai-arch-config = { path = "../bonsai-arch-config", version = "=1.0.0-rc.4" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

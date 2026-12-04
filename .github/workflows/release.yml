@@ -36,6 +36,13 @@ jobs:
           toolchain: 1.97.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: typescript tools (tsc, typescript-language-server)
+        # Pinned, as in refactor-lsp: runner images ship their own tsc (TypeScript 7 on
+        # ubuntu-24.04), which would otherwise decide what the TypeScript tests see.
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/ts-tools" \
+            typescript@5.6.3 typescript-language-server@4.3.3
+          echo "$RUNNER_TEMP/ts-tools/node_modules/.bin" >> "$GITHUB_PATH"
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
