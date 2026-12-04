@@ -51,13 +51,27 @@ jobs:
     name: build ${{ matrix.target }}
     needs: gate
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write      # build-provenance and SBOM attestations (tags only)
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
+          # glibc build kept under its existing asset name: consumers pin it by sha256.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, musl: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, musl: true }
+          - { os: macos-14, target: aarch64-apple-darwin }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: .exe }
+    env:
+      TARGET: ${{ matrix.target }}
+      BIN: target/${{ matrix.target }}/release/bonsai${{ matrix.exe }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
@@ -65,41 +79,87 @@ jobs:
           toolchain: 1.97.1
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: ${{ matrix.target }}
+
+      # tree-sitter grammars and bundled SQLite are C; a static musl binary needs musl-gcc.
+      - name: musl C toolchain
+        if: matrix.musl
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools
+          triple="${TARGET//-/_}"
+          echo "CC_${triple}=musl-gcc" >> "$GITHUB_ENV"
+
+      # Release tools, pinned. cargo-auditable embeds the dependency list in the binary
+      # (`cargo audit bin` reads it); cargo-cyclonedx writes the SBOM shipped beside it.
+      - name: release tools (cargo-auditable, cargo-cyclonedx)
+        run: cargo install --locked cargo-auditable@0.7.7 cargo-cyclonedx@0.5.9
 
       - name: Build
-        run: cargo build --locked --release --target ${{ matrix.target }} -p bonsai-arch
+        run: cargo auditable build --locked --release --target "$TARGET" -p bonsai-arch
 
       # The tag names the version the binary reports, or the release would
       # publish one number under another.
       - name: Tag matches the binary's version
         if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
         run: |
           set -euo pipefail
-          got="$(./target/${{ matrix.target }}/release/bonsai --version)"
+          got="$("$BIN" --version | tr -d '\r')"
           want="bonsai ${GITHUB_REF_NAME#v}"
           [[ "$got" == "$want" ]] || { echo "tag $GITHUB_REF_NAME but binary reports '$got'" >&2; exit 1; }
 
       # Dogfood: the binary being published passes its own gate on this tree.
       - name: bonsai check (dogfood)
-        run: ./target/${{ matrix.target }}/release/bonsai check
+        run: '"$BIN" check'
 
-      # SHA-256 travels with the archive; consumers pin it and verify before use.
-      - name: Package
-        shell: bash
+      - name: SBOM (CycloneDX)
         run: |
           set -euo pipefail
-          name="bonsai-${GITHUB_REF_NAME//\//-}-${{ matrix.target }}"
+          cargo cyclonedx --format json --spec-version 1.5 --target "$TARGET" \
+            --manifest-path crates/bonsai-arch/Cargo.toml --override-filename bonsai-sbom
+          test -s crates/bonsai-arch/bonsai-sbom.json
+
+      # SHA-256 travels with each archive; consumers pin it and verify before use.
+      - name: Package
+        run: |
+          set -euo pipefail
+          name="bonsai-${GITHUB_REF_NAME//\//-}-${TARGET}"
           mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/bonsai" LICENSE README.md CHANGELOG.md "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
-          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-          cat "dist/$name.tar.gz.sha256"
+          cp "$BIN" LICENSE README.md CHANGELOG.md "dist/$name/"
+          cp crates/bonsai-arch/bonsai-sbom.json "dist/$name.cdx.json"
+          if [[ "$TARGET" == *windows* ]]; then
+            archive="$name.zip"
+            (cd dist && 7z a -tzip -bso0 "$archive" "$name")
+          else
+            archive="$name.tar.gz"
+            tar -C dist -czf "dist/$archive" "$name"
+          fi
+          (cd dist && sha256sum "$archive" > "$archive.sha256" && sha256sum "$name.cdx.json" > "$name.cdx.json.sha256")
+          cat dist/*.sha256
+          echo "ARCHIVE=dist/$archive" >> "$GITHUB_ENV"
+          echo "SBOM=dist/$name.cdx.json" >> "$GITHUB_ENV"
+
+      # Provenance: `gh attestation verify <archive> --repo Quitetall/bonsai`.
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.ARCHIVE }}
+      - name: Attest SBOM
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: ${{ env.ARCHIVE }}
+          sbom-path: ${{ env.SBOM }}
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: ${{ matrix.target }}
-          path: dist/*.tar.gz*
+          path: |
+            dist/*.tar.gz*
+            dist/*.zip*
+            dist/*.cdx.json*
           if-no-files-found: error
 
   publish:
@@ -122,10 +182,11 @@ jobs:
           set -euo pipefail
           ls -la dist
           shopt -s nullglob
-          archives=(dist/*.tar.gz)
-          [[ ${#archives[@]} -ge 1 ]] || { echo "no archives downloaded" >&2; exit 1; }
+          archives=(dist/*.tar.gz dist/*.zip)
+          [[ ${#archives[@]} -eq 5 ]] || { echo "expected 5 archives, got ${#archives[@]}" >&2; exit 1; }
           (cd dist && sha256sum -c ./*.sha256)
-          for f in "${archives[@]}"; do tar -tzf "$f" >/dev/null; done
+          for f in dist/*.tar.gz; do tar -tzf "$f" >/dev/null; done
+          for f in dist/*.zip; do unzip -tq "$f"; done
 
       # Only a tag creates a release. Pre-1.0 and prerelease tags are marked so.
       - name: Create release
@@ -139,3 +200,44 @@ jobs:
           case "$GITHUB_REF_NAME" in v0.*|*-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
             --notes-file CHANGELOG.md $prerelease dist/*
+
+  # crates.io through trusted publishing (OIDC; no stored token). Stable tags only, and
+  # only once the repository variable CRATES_TRUSTED_PUBLISHING is "true": a crate's
+  # trusted publisher can be configured only after its first version exists, so 1.0.0
+  # is published by hand from its tag (RELEASING.md). Versions already on crates.io are
+  # skipped, so a rerun after a partial publish finishes the rest.
+  crates:
+    name: crates.io
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && vars.CRATES_TRUSTED_PUBLISHING == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: 1.97.1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: cargo publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          exclude=()
+          total=0
+          for crate in $(cargo metadata --format-version 1 --no-deps \
+              | jq -r '.packages[] | select(.publish != []) | .name'); do
+            total=$((total + 1))
+            code="$(curl -s -o /dev/null -w '%{http_code}' -A 'bonsai-release (github.com/Quitetall/bonsai)' \
+              "https://crates.io/api/v1/crates/$crate/$version")"
+            if [[ "$code" == 200 ]]; then echo "$crate $version already published"; exclude+=(--exclude "$crate"); fi
+          done
+          if (( ${#exclude[@]} / 2 == total )); then echo "every crate already at $version"; exit 0; fi
+          cargo publish --locked --workspace "${exclude[@]}"

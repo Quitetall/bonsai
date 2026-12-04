@@ -5,6 +5,14 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+### Added
+- Release binaries for Linux x86_64 and aarch64 (static musl), macOS arm64 and Windows
+  x86_64, beside the existing Linux x86_64 glibc build. Each is built with
+  `cargo auditable`, ships a CycloneDX SBOM, and carries build-provenance and SBOM
+  attestations (`gh attestation verify`).
+- Stable tags publish the crates to crates.io through trusted publishing once it is enabled
+  for the repository.
+
 ## [1.0.0-rc.4] — 2026-12-04
 
 Same code as rc.3, whose release build never ran: its gate picked up the runner image's
