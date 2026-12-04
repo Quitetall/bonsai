@@ -3,6 +3,7 @@
 
 use crate::plan::{Language, Plan};
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -60,13 +61,16 @@ fn run(
         command: command.clone(),
         output,
     };
-    let mut child = Command::new(&argv[0])
-        .args(&argv[1..])
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..])
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
+        .stderr(Stdio::piped());
+    // Its own process group, so a timeout or abort kills the whole tree it starts.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd
         .spawn()
         .map_err(|e| fail(format!("cannot start: {e}")))?;
     let drain = |mut pipe: Box<dyn Read + Send>| {
@@ -80,8 +84,16 @@ fn run(
     let err = drain(Box::new(child.stderr.take().expect("piped")));
     let deadline = Instant::now() + timeout;
     let kill_group = |pid: u32| {
+        #[cfg(unix)]
         let _ = Command::new("kill")
             .args(["-KILL", "--", &format!("-{pid}")])
+            .status();
+        // Windows has no process groups to signal; taskkill /T ends the child's tree.
+        #[cfg(windows)]
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .status();
     };
     let status = loop {
