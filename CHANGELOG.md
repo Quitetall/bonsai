@@ -5,6 +5,11 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-04
+
+The first stable release. Rule ids, the `check --format json` schema and the exit codes
+are now under semver. Same analysis as rc.4.
+
 ### Added
 - Release binaries for Linux x86_64 and aarch64 (static musl), macOS arm64 and Windows
   x86_64, beside the existing Linux x86_64 glibc build. Each is built with
@@ -12,6 +17,10 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
   attestations (`gh attestation verify`).
 - Stable tags publish the crates to crates.io through trusted publishing once it is enabled
   for the repository.
+
+### Fixed
+- The refactor verifier builds on Windows: process groups are Unix-only, and a timed-out or
+  aborted verify command there ends its process tree with `taskkill /T`.
 
 ## [1.0.0-rc.4] — 2026-12-04
 
