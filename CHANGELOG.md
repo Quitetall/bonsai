@@ -5,6 +5,11 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] — 2026-12-04
+
+Same code as rc.3, whose release build never ran: its gate picked up the runner image's
+TypeScript 7 `tsc`. CI and the release gate now install the pinned TypeScript tools.
+
 ## [1.0.0-rc.3] — 2026-12-03
 
 ### Added
