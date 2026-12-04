@@ -61,8 +61,22 @@ Code and docs are the **same** node type, differing only by `plane`.
 cargo install --path crates/bonsai-arch     # or: cargo build --release
 ```
 
-Tagged versions also ship a prebuilt Linux x86_64 binary on the GitHub release page:
-`bonsai-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` with its `.sha256`.
+Tagged versions ship prebuilt binaries on the GitHub release page, each archive with its
+`.sha256`, a CycloneDX SBOM (`.cdx.json`) and a build-provenance attestation:
+
+| Platform | Asset |
+|---|---|
+| Linux x86_64 (glibc) | `bonsai-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux x86_64 (static, musl) | `bonsai-vX.Y.Z-x86_64-unknown-linux-musl.tar.gz` |
+| Linux aarch64 (static, musl) | `bonsai-vX.Y.Z-aarch64-unknown-linux-musl.tar.gz` |
+| macOS arm64 | `bonsai-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
+| Windows x86_64 | `bonsai-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
+
+```sh
+sha256sum -c bonsai-vX.Y.Z-<target>.tar.gz.sha256
+gh attestation verify bonsai-vX.Y.Z-<target>.tar.gz --repo Quitetall/bonsai
+cargo audit bin bonsai          # the binary carries its dependency list (cargo auditable)
+```
 
 ## Use
 
