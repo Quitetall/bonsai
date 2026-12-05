@@ -15,7 +15,10 @@
 //! - for Python and TypeScript, every public or exported name, and decorated definitions. A
 //!   Python module whose dotted path has a private segment (`pkg/_impl.py`, `pkg/_x/y.py`)
 //!   is not public API: its public names are roots only when some module imports them by
-//!   name (`from ._impl import Api`) or with `*`; otherwise they must be reached.
+//!   name (`from ._impl import Api`) or with `*`; otherwise they must be reached. Likewise, in
+//!   an npm package that declares entry points, only the files those entry points reach
+//!   through `export … from` are public API; exports of the other files must be reached. A
+//!   package with no resolved entry point, or with a wildcard subpath, keeps every export.
 //!
 //! Fields and variants are not candidates: they live and die with their type. SCIP symbols
 //! that no syntax item explains are treated as roots, so an unknown construct hides a finding
@@ -61,9 +64,11 @@ struct FileView<'a> {
     /// The file's package is `publish = false`: nothing outside the repository uses its API.
     internal: bool,
     python_or_ts: bool,
-    /// A Python module with a private segment in its dotted path, and the names other
-    /// modules import from it by name (`*` when one imports everything).
-    py_private: Option<BTreeSet<String>>,
+    /// The file is not public API of its package: a Python module with a private segment in
+    /// its dotted path, or a TypeScript file no entry point reaches through re-exports. Holds
+    /// the names other modules import from it by name (`*` for all of them); a TypeScript
+    /// import is a reference SCIP already records, so its set is empty.
+    off_surface: Option<BTreeSet<String>>,
     items: Vec<Item>,
     /// Spans (start line, end line) of the file's trait `impl` blocks and trait declarations.
     trait_impls: Vec<(u32, u32)>,
@@ -276,7 +281,7 @@ fn is_root(
         // method stays a root, since its class may be reached any way at all.
         let public = item.visibility == Visibility::Public
             && (item.kind == ItemKind::Method
-                || view.py_private.as_ref().is_none_or(|imported| {
+                || view.off_surface.as_ref().is_none_or(|imported| {
                     imported.contains("*") || imported.contains(item.name.as_str())
                 }));
         return public
@@ -437,7 +442,7 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
             exports: f.package.and_then(|i| exports.get(&i).cloned()),
             internal: f.package.is_some_and(|i| rust.packages[i].unpublished),
             python_or_ts: false,
-            py_private: None,
+            off_surface: None,
             trait_impls: items
                 .iter()
                 .filter(|i| {
@@ -475,12 +480,20 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
             exports: None,
             internal: false,
             python_or_ts: true,
-            py_private: private.then(|| imported.get(f.path.as_str()).cloned().unwrap_or_default()),
+            off_surface: private
+                .then(|| imported.get(f.path.as_str()).cloned().unwrap_or_default()),
             items: f.items().collect(),
             trait_impls: Vec::new(),
         });
     }
-    for f in model.typescript().files.values() {
+    let ts = model.typescript();
+    let surface = ts_surface(ts);
+    for f in ts.files.values() {
+        let narrowed = f.package.is_some_and(|i| surface.contains_key(&i));
+        let on_surface = f
+            .package
+            .and_then(|i| surface.get(&i))
+            .is_some_and(|files| files.contains(f.path.as_str()));
         out.push(FileView {
             path: f.path.clone(),
             role: f.role,
@@ -489,10 +502,52 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
             exports: None,
             internal: false,
             python_or_ts: true,
-            py_private: None,
+            off_surface: (narrowed && !on_surface).then(BTreeSet::new),
             items: f.items().collect(),
             trait_impls: Vec::new(),
         });
+    }
+    out
+}
+
+/// For each npm package whose public API is known, the files it consists of: the files its
+/// entry points resolve to, and every file those re-export from (`export … from`), followed
+/// transitively. A package that declares no entry point, resolves none, or has a wildcard
+/// subpath is left out.
+fn ts_surface(
+    ts: &bonsai_arch_lang::typescript::TypeScriptProject,
+) -> BTreeMap<usize, BTreeSet<&str>> {
+    use bonsai_arch_lang::typescript::imports::ImportForm;
+    let mut reexports: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for e in &ts.imports.edges {
+        if e.form == ImportForm::ReExport {
+            reexports
+                .entry(e.from.as_str())
+                .or_default()
+                .push(e.to.as_str());
+        }
+    }
+    let mut out = BTreeMap::new();
+    for (i, package) in ts.packages.iter().enumerate() {
+        // The `src/index.*` fallback fills `entry_files` for a package that declares nothing;
+        // a guess is not a declared API, so only declared entry points narrow.
+        if package.entries.is_empty()
+            || package.entry_files.is_empty()
+            || package
+                .entries
+                .iter()
+                .any(|e| e.subpath.contains('*') || e.target.contains('*'))
+        {
+            continue;
+        }
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut stack: Vec<&str> = package.entry_files.iter().map(String::as_str).collect();
+        while let Some(file) = stack.pop() {
+            if seen.insert(file) {
+                stack.extend(reexports.get(file).into_iter().flatten().copied());
+            }
+        }
+        out.insert(i, seen);
     }
     out
 }
@@ -699,6 +754,80 @@ mod tests {
     #[test]
     fn a_star_import_keeps_every_public_name_of_a_private_python_module() {
         assert_eq!(python_dead("from ._impl import *\n"), ["buried"]);
+    }
+
+    fn ts_dead(manifest: &str) -> Vec<String> {
+        let m = model(
+            &[
+                ("package.json", manifest),
+                ("src/index.ts", "export * from './api';\n"),
+                ("src/api.ts", "export function api() {}\n"),
+                ("src/internal.ts", "export function hidden() {}\n"),
+            ],
+            &[
+                ("t#api", "api", "src/api.ts", 1),
+                ("t#hidden", "hidden", "src/internal.ts", 1),
+            ],
+        );
+        let coverage = crate::coverage::coverage(&m);
+        dead_code(&m, &coverage)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect()
+    }
+
+    #[test]
+    fn exports_no_entry_point_reaches_must_be_reached() {
+        let manifest = r#"{"name":"lib","main":"dist/index.js"}"#;
+        assert_eq!(ts_dead(manifest), ["hidden"]);
+    }
+
+    #[test]
+    fn a_package_without_known_entry_points_keeps_every_export() {
+        assert!(ts_dead(r#"{"name":"app"}"#).is_empty());
+        let wildcard = r#"{"name":"lib","exports":{".":"./dist/index.js","./*":"./dist/*.js"}}"#;
+        assert!(ts_dead(wildcard).is_empty());
+    }
+
+    #[test]
+    fn python_references_without_enclosing_ranges_are_attributed_by_syntax() {
+        let mut m = model(
+            &[
+                ("pyproject.toml", "[project]\nname = \"pkg\"\n"),
+                ("pkg/__init__.py", "from ._impl import api\n"),
+                (
+                    "pkg/_impl.py",
+                    "def api():\n    return _helper()\n\ndef _helper():\n    return 1\n\ndef _at_import():\n    return 2\n\nVALUE = _at_import()\n\ndef _unused():\n    return 3\n",
+                ),
+            ],
+            &[
+                ("p#api", "api", "pkg/_impl.py", 1),
+                ("p#helper", "_helper", "pkg/_impl.py", 4),
+                ("p#at_import", "_at_import", "pkg/_impl.py", 7),
+                ("p#value", "VALUE", "pkg/_impl.py", 10),
+                ("p#unused", "_unused", "pkg/_impl.py", 12),
+            ],
+        );
+        let index = &mut m.semantic.as_mut().unwrap().index;
+        for (file, line, target) in [
+            ("pkg/_impl.py", 2, "p#helper"), // inside `api`: used when `api` is
+            ("pkg/_impl.py", 10, "p#at_import"), // an assignment: runs at import
+            ("pkg/__init__.py", 1, "p#api"),
+        ] {
+            index.loose_refs.push(bonsai_arch_scip::LooseRef {
+                file: file.into(),
+                line,
+                target: target.into(),
+            });
+        }
+        let coverage = crate::coverage::coverage(&m);
+        let names: Vec<String> = dead_code(&m, &coverage)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        assert_eq!(names, ["VALUE", "_unused"]);
     }
 
     #[test]

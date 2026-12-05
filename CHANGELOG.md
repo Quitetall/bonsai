@@ -15,13 +15,30 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
   reported on one line and skipped; Bonsai never fakes coverage. `--lang rust,python,typescript`
   selects languages; `--jobs` now bounds indexers across all of them.
 
-## [Unreleased]
+### Fixed
+
+- Dead code never reported anything in a scip-python index: scip-python leaves
+  `display_name` empty, so no symbol matched its definition. Names now come from the symbol's
+  last descriptor when the index gives none.
+- Python and TypeScript references outside every enclosing range (module-level code, or an
+  indexer that records none) were dropped, which would mark a function called at import as
+  dead. They are kept (`SemanticIndex::loose_refs`): inside a function or method they count for
+  it; anywhere else (an assignment, a class body) they run at import and count as a use.
+- A public method of a class in a private Python module is a root again, as its class may be
+  reached any way at all.
 
 ### Changed
 
 - Dead code for Python: a module with a private segment in its dotted path (`pkg/_impl.py`,
   `pkg/_x/y.py`) is no longer public API. Its public names count as used only when another
   module imports them by name or with `*`; otherwise they must be reached like any other item.
+- Dead code for TypeScript: in an npm package that declares entry points, only the files
+  those entry points reach through `export … from` are public API. Exports of other files must
+  be reached. Packages with no declared entry point or a wildcard subpath keep every export.
+
+### Removed
+
+- The pre-1.0 `legacy/` crate and the `bonsai-legacy` binary.
 
 ## [1.0.0] — 2026-12-04
 

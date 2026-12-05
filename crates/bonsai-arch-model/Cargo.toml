@@ -16,5 +16,4 @@ bonsai-arch-lang = { path = "../bonsai-arch-lang", version = "=1.0.0" }
 bonsai-arch-scip = { path = "../bonsai-arch-scip", version = "=1.0.0" }
 
 [dev-dependencies]
-bonsai-legacy = { path = "../../legacy" }
 tempfile = { workspace = true }

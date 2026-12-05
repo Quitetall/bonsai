@@ -97,7 +97,7 @@ fn descriptor_name(symbol: &str) -> String {
         return r[start..].to_string();
     }
     let start = rest
-        .rfind(|c: char| matches!(c, '/' | '#' | '.' | ' ' | ':' | '`'))
+        .rfind(['/', '#', '.', ' ', ':', '`'])
         .map_or(0, |i| i + 1);
     rest[start..].to_string()
 }

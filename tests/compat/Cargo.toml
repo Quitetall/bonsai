@@ -1,6 +1,5 @@
 # The compatibility harness: Bonsai's external contracts, checked by running a built `bonsai`
-# binary. It passes against `legacy/` today and must pass against the 1.0 CLI before that CLI
-# takes over the binary. See README.md in this directory.
+# binary. It must pass against the built CLI. See README.md in this directory.
 [package]
 name = "bonsai-compat"
 version = "0.0.0"

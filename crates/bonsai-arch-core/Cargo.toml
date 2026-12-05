@@ -16,4 +16,3 @@ serde_json = { workspace = true }
 [dev-dependencies]
 # Byte-equivalence with the renderers this crate replaces. Path-only, so `cargo publish`
 # strips it.
-bonsai-legacy = { path = "../../legacy" }
