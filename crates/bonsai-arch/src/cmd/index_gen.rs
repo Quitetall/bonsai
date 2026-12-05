@@ -683,7 +683,7 @@ mod tests {
         std::fs::create_dir_all(pkg.join("src")).unwrap();
         std::fs::write(pkg.join("package.json"), r#"{"name": "preview"}"#).unwrap();
         std::fs::write(pkg.join("src/a.js"), "export const a = 1;\n").unwrap();
-        let mut model = bonsai_arch_model::RepoModel::load(tmp.path()).unwrap();
+        let model = bonsai_arch_model::RepoModel::load(tmp.path()).unwrap();
         let _ = model.typescript();
         let jobs = plan(tmp.path(), &[Lang::Typescript], &[], &model);
         assert_eq!(jobs.len(), 1, "{jobs:?}");
@@ -695,7 +695,7 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         std::fs::write(empty.join("package.json"), r#"{"name": "empty"}"#).unwrap();
         std::fs::write(empty.join("tsconfig.json"), "{}").unwrap();
-        let mut model = bonsai_arch_model::RepoModel::load(tmp.path()).unwrap();
+        let model = bonsai_arch_model::RepoModel::load(tmp.path()).unwrap();
         let _ = model.typescript();
         assert_eq!(plan(tmp.path(), &[Lang::Typescript], &[], &model).len(), 1);
     }
