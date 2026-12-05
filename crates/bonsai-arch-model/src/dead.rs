@@ -98,6 +98,10 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
     for (id, symbol) in &index.symbols {
         by_file.entry(&symbol.file).or_default().push((id, symbol));
     }
+    let mut loose_by_file: BTreeMap<&str, Vec<&bonsai_arch_scip::LooseRef>> = BTreeMap::new();
+    for r in &index.loose_refs {
+        loose_by_file.entry(r.file.as_str()).or_default().push(r);
+    }
     let mut roots: BTreeSet<&String> = BTreeSet::new();
     let mut candidates: Vec<(&String, DeadItem)> = Vec::new();
     let mut contains: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
@@ -109,7 +113,7 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
             .get(view.path.as_str())
             .map_or(&[][..], Vec::as_slice);
         let mut taken: BTreeSet<&String> = BTreeSet::new();
-        let mut ranges: Vec<(u32, u32, &String)> = Vec::new();
+        let mut ranges: Vec<(u32, u32, &String, ItemKind)> = Vec::new();
         for item in &view.items {
             if matches!(
                 item.kind,
@@ -126,7 +130,7 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
             });
             let Some(&(id, symbol)) = found else { continue };
             taken.insert(id);
-            ranges.push((item.span.start_line, item.span.end_line, id));
+            ranges.push((item.span.start_line, item.span.end_line, id, item.kind));
             if is_root(view, item, symbol, &string_refs, internal_api_judged) {
                 roots.insert(id);
             } else if is_candidate(item) {
@@ -144,16 +148,40 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
                 ));
             }
         }
+        // Python and TypeScript references outside every enclosing range: module-level code
+        // (run at import), or an indexer with no enclosing ranges. The innermost syntax item
+        // around the line uses the target; with none around it, the module does, so it lives.
+        // Rust is left as is: there such references are `use` paths, which are not uses.
+        if view.python_or_ts {
+            for r in loose_by_file.get(view.path.as_str()).into_iter().flatten() {
+                // Only a function body waits to be called; a module-level assignment or a
+                // class body runs at import, so a reference there is a use.
+                let parent = ranges
+                    .iter()
+                    .filter(|(s, e, _, _)| (*s..=*e).contains(&r.line))
+                    .min_by_key(|(s, e, _, _)| e - s)
+                    .filter(|(_, _, _, k)| matches!(k, ItemKind::Function | ItemKind::Method));
+                match parent {
+                    Some((_, _, parent, _)) if **parent != r.target => {
+                        contains.entry(parent).or_default().push(&r.target)
+                    }
+                    Some(_) => {}
+                    None => {
+                        roots.insert(&r.target);
+                    }
+                }
+            }
+        }
         for (id, symbol) in symbols {
             if taken.contains(id) || symbol.kind == 29 {
                 continue;
             }
             let parent = ranges
                 .iter()
-                .filter(|(s, e, _)| (*s..=*e).contains(&symbol.line))
-                .min_by_key(|(s, e, _)| e - s);
+                .filter(|(s, e, _, _)| (*s..=*e).contains(&symbol.line))
+                .min_by_key(|(s, e, _, _)| e - s);
             match parent {
-                Some((_, _, parent)) => contains.entry(parent).or_default().push(id),
+                Some((_, _, parent, _)) => contains.entry(parent).or_default().push(id),
                 None => {
                     roots.insert(id);
                 }
@@ -249,10 +277,13 @@ fn is_root(
         return true;
     }
     if view.python_or_ts {
+        // Off the public surface, a module-level name must be imported to count; a public
+        // method stays a root, since its class may be reached any way at all.
         let public = item.visibility == Visibility::Public
-            && view.off_surface.as_ref().is_none_or(|imported| {
-                imported.contains("*") || imported.contains(item.name.as_str())
-            });
+            && (item.kind == ItemKind::Method
+                || view.off_surface.as_ref().is_none_or(|imported| {
+                    imported.contains("*") || imported.contains(item.name.as_str())
+                }));
         return public
             || !item.attrs.is_empty()
             || (item.name.starts_with("__") && item.name.ends_with("__"));
@@ -757,6 +788,46 @@ mod tests {
         assert!(ts_dead(r#"{"name":"app"}"#).is_empty());
         let wildcard = r#"{"name":"lib","exports":{".":"./dist/index.js","./*":"./dist/*.js"}}"#;
         assert!(ts_dead(wildcard).is_empty());
+    }
+
+    #[test]
+    fn python_references_without_enclosing_ranges_are_attributed_by_syntax() {
+        let mut m = model(
+            &[
+                ("pyproject.toml", "[project]\nname = \"pkg\"\n"),
+                ("pkg/__init__.py", "from ._impl import api\n"),
+                (
+                    "pkg/_impl.py",
+                    "def api():\n    return _helper()\n\ndef _helper():\n    return 1\n\ndef _at_import():\n    return 2\n\nVALUE = _at_import()\n\ndef _unused():\n    return 3\n",
+                ),
+            ],
+            &[
+                ("p#api", "api", "pkg/_impl.py", 1),
+                ("p#helper", "_helper", "pkg/_impl.py", 4),
+                ("p#at_import", "_at_import", "pkg/_impl.py", 7),
+                ("p#value", "VALUE", "pkg/_impl.py", 10),
+                ("p#unused", "_unused", "pkg/_impl.py", 12),
+            ],
+        );
+        let index = &mut m.semantic.as_mut().unwrap().index;
+        for (file, line, target) in [
+            ("pkg/_impl.py", 2, "p#helper"), // inside `api`: used when `api` is
+            ("pkg/_impl.py", 10, "p#at_import"), // an assignment: runs at import
+            ("pkg/__init__.py", 1, "p#api"),
+        ] {
+            index.loose_refs.push(bonsai_arch_scip::LooseRef {
+                file: file.into(),
+                line,
+                target: target.into(),
+            });
+        }
+        let coverage = crate::coverage::coverage(&m);
+        let names: Vec<String> = dead_code(&m, &coverage)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        assert_eq!(names, ["VALUE", "_unused"]);
     }
 
     #[test]

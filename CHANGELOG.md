@@ -5,6 +5,28 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+### Added
+
+- `bonsai index --generate` also indexes Python projects (scip-python) and TypeScript packages
+  with a tsconfig/jsconfig (scip-typescript), writing `python-<dir>.scip` and
+  `typescript-<dir>.scip` next to the Rust indexes, so their dead code is measured instead of
+  `coverage-unmeasured`. The indexers come from `PATH`, else pinned releases through `npx`
+  (scip-python 0.6.8, scip-typescript 0.6.2). One that cannot run, or runs past 30 minutes, is
+  reported on one line and skipped; Bonsai never fakes coverage. `--lang rust,python,typescript`
+  selects languages; `--jobs` now bounds indexers across all of them.
+
+### Fixed
+
+- Dead code never reported anything in a scip-python index: scip-python leaves
+  `display_name` empty, so no symbol matched its definition. Names now come from the symbol's
+  last descriptor when the index gives none.
+- Python and TypeScript references outside every enclosing range (module-level code, or an
+  indexer that records none) were dropped, which would mark a function called at import as
+  dead. They are kept (`SemanticIndex::loose_refs`): inside a function or method they count for
+  it; anywhere else (an assignment, a class body) they run at import and count as a use.
+- A public method of a class in a private Python module is a root again, as its class may be
+  reached any way at all.
+
 ### Changed
 
 - Dead code for Python: a module with a private segment in its dotted path (`pkg/_impl.py`,
