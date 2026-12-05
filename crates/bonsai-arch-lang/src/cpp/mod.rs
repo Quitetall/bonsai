@@ -22,21 +22,30 @@
 //!   a test file; this is how a header outside every unit stays live).
 //! - `Unwired`: everything else. `Build`, `Bench` and `Example` are not assigned.
 
+/// Three-valued preprocessor expressions.
+pub mod cond_expr;
+/// Dead-branch removal for `#if` chains.
+pub mod conditionals;
 mod decls;
 mod docs;
 /// Include resolution.
 pub mod includes;
+/// The platform a compilation-database entry builds for.
+pub mod platform;
 /// Syntax facts from one file.
 pub mod syntax;
 /// Build units: compilation databases and CMake.
 pub mod units;
 
 #[cfg(test)]
+mod conditionals_tests;
+#[cfg(test)]
 mod syntax_tests;
 #[cfg(test)]
 mod tests;
 
 use crate::item::{FileRole, Item};
+use cond_expr::MacroEnv;
 use includes::{IncludeEdge, IncludeForm, IncludeGraph, Outcome, Resolver, UnresolvedInclude};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
@@ -125,7 +134,11 @@ impl CppProject {
             .filter(|f| Dialect::of(f).is_some())
             .filter_map(|f| Some((f.clone(), Arc::<str>::from(read(f)?))))
             .collect();
-        let parsed = parse_all(&texts);
+        let envs: BTreeMap<&String, MacroEnv> = compiled
+            .iter()
+            .map(|(path, flags)| (path, env_of(flags)))
+            .collect();
+        let parsed = parse_all(&texts, &envs);
 
         let mut assigned: BTreeMap<String, (Option<usize>, Flags)> = BTreeMap::new();
         for path in texts.keys() {
@@ -373,8 +386,25 @@ fn role(path: &str, parsed: &ParsedFile, wired: bool) -> FileRole {
     }
 }
 
+/// What a compilation-database entry settles about the preprocessor: the predefined macros of
+/// its platform, then its `-D` flags.
+fn env_of(flags: &Flags) -> MacroEnv {
+    let mut env = MacroEnv::new();
+    if let Some(platform) = &flags.platform {
+        platform.apply(&mut env);
+    }
+    for define in &flags.defines {
+        env.define_flag(define);
+    }
+    env
+}
+
 /// Parses every file across the available cores; parsing dominates load time.
-fn parse_all(texts: &BTreeMap<String, Arc<str>>) -> BTreeMap<String, Arc<ParsedFile>> {
+fn parse_all(
+    texts: &BTreeMap<String, Arc<str>>,
+    envs: &BTreeMap<&String, MacroEnv>,
+) -> BTreeMap<String, Arc<ParsedFile>> {
+    let empty = &MacroEnv::new();
     let entries: Vec<(&String, &Arc<str>)> = texts.iter().collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let chunk = entries.len().div_ceil(threads).max(1);
@@ -389,7 +419,9 @@ fn parse_all(texts: &BTreeMap<String, Arc<str>>) -> BTreeMap<String, Arc<ParsedF
                         part.iter()
                             .filter_map(|(path, text)| {
                                 let dialect = Dialect::of(path)?;
-                                Some(((*path).clone(), Arc::new(syntax::parse(text, dialect))))
+                                let env = envs.get(*path).unwrap_or(empty);
+                                let (active, _) = conditionals::active_text(text, env);
+                                Some(((*path).clone(), Arc::new(syntax::parse(&active, dialect))))
                             })
                             .collect::<Vec<_>>()
                     })

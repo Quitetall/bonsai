@@ -14,6 +14,12 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
   (scip-python 0.6.8, scip-typescript 0.6.2). One that cannot run, or runs past 30 minutes, is
   reported on one line and skipped; Bonsai never fakes coverage. `--lang rust,python,typescript`
   selects languages; `--jobs` now bounds indexers across all of them.
+- C/C++: a conditional-directive pass blanks `#if` branches it can prove inactive before
+  parsing. Conditions are evaluated three-valued (a name that is not known is unknown, never
+  0) from the file's `-D` flags, its own `#define`/`#undef`, and, for files built by a
+  `compile_commands.json` entry, the platform implied by the compiler and `--target`
+  (Linux, Apple, Windows). Line numbers do not move; unbalanced directives fall back to the raw
+  text. On llama.cpp this lowers files with parse errors only from 22.73% to 22.47%.
 
 ### Fixed
 
