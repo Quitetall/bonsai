@@ -47,6 +47,17 @@ pub struct Symbol {
     pub is_implementation: bool,
 }
 
+/// A reference SCIP did not place inside any definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LooseRef {
+    /// The file it occurs in.
+    pub file: String,
+    /// 1-based line.
+    pub line: u32,
+    /// The referenced symbol.
+    pub target: String,
+}
+
 /// Symbols, symbol references and file dependencies from one or more indexes.
 #[derive(Debug, Clone, Default)]
 pub struct SemanticIndex {
@@ -56,10 +67,39 @@ pub struct SemanticIndex {
     /// File → the files whose symbols it uses. Module references (`mod x;`, `use a::b` of a
     /// module) are containment, not use, and are left out.
     pub file_deps: BTreeMap<String, BTreeSet<String>>,
+    /// References no definition's enclosing range contains: module-level code, or an indexer
+    /// that records no enclosing ranges (scip-python). Consumers attribute them by syntax.
+    pub loose_refs: Vec<LooseRef>,
     /// Every file the indexes cover.
     pub documents: BTreeSet<String>,
     /// Reference occurrences seen (every non-definition occurrence, resolved or not).
     pub occurrences: usize,
+}
+
+/// The name in a SCIP symbol's last descriptor, for indexers that leave `display_name` empty
+/// (scip-python): `` `pkg._impl`/helper(). `` is `helper`, `pkg/Thing#` is `Thing`,
+/// `` `a.b`/C#run(). `` is `run`. Backquoted names lose their quotes.
+fn descriptor_name(symbol: &str) -> String {
+    let mut rest = symbol.trim_end();
+    // Suffix of the last descriptor: `().` method, `#` type, `.` term, `/` namespace, `:` meta.
+    for suffix in ["().", "#", ".", "/", ":", "!"] {
+        if let Some(r) = rest.strip_suffix(suffix) {
+            rest = r;
+            break;
+        }
+    }
+    // A method disambiguator: `name(+1).` leaves `name(+1)` here.
+    if let Some(open) = rest.rfind('(').filter(|_| rest.ends_with(')')) {
+        rest = &rest[..open];
+    }
+    if let Some(r) = rest.strip_suffix('`') {
+        let start = r.rfind('`').map_or(0, |i| i + 1);
+        return r[start..].to_string();
+    }
+    let start = rest
+        .rfind(|c: char| matches!(c, '/' | '#' | '.' | ' ' | ':' | '`'))
+        .map_or(0, |i| i + 1);
+    rest[start..].to_string()
 }
 
 impl SemanticIndex {
@@ -83,7 +123,10 @@ impl SemanticIndex {
                 g.symbols.insert(
                     occ.symbol.clone(),
                     Symbol {
-                        display_name: info.map(|s| s.display_name.clone()).unwrap_or_default(),
+                        display_name: info
+                            .map(|s| s.display_name.clone())
+                            .filter(|n| !n.is_empty())
+                            .unwrap_or_else(|| descriptor_name(&occ.symbol)),
                         kind: info.map(|s| s.kind.value()).unwrap_or_default(),
                         file: doc.relative_path.clone(),
                         line: def.sl as u32 + 1,
@@ -119,8 +162,16 @@ impl SemanticIndex {
                 let from = table
                     .and_then(|list| list.iter().find(|(_, r)| r.contains(at.sl, at.sc)))
                     .map(|(s, _)| s.clone());
-                if let Some(from) = from.filter(|s| *s != occ.symbol) {
-                    g.refs.entry(from).or_default().insert(occ.symbol.clone());
+                match from {
+                    Some(from) if from != occ.symbol => {
+                        g.refs.entry(from).or_default().insert(occ.symbol.clone());
+                    }
+                    Some(_) => {}
+                    None => g.loose_refs.push(LooseRef {
+                        file: file.to_string(),
+                        line: at.sl as u32 + 1,
+                        target: occ.symbol.clone(),
+                    }),
                 }
                 if file != target_file && target_kind != KIND_MODULE {
                     g.file_deps
@@ -142,6 +193,7 @@ impl SemanticIndex {
             self.file_deps.entry(k).or_default().extend(v);
         }
         self.documents.extend(other.documents);
+        self.loose_refs.extend(other.loose_refs);
         self.occurrences += other.occurrences;
     }
 
@@ -268,4 +320,33 @@ pub fn cycles(file_deps: &BTreeMap<String, BTreeSet<String>>) -> Vec<Vec<String>
     }
     out.sort();
     out
+}
+
+#[cfg(test)]
+mod descriptor_tests {
+    use super::descriptor_name;
+
+    #[test]
+    fn names_come_from_the_last_descriptor() {
+        let p = "scip-python python pkg 0abc";
+        assert_eq!(
+            descriptor_name(&format!("{p} `pkg._impl`/helper().")),
+            "helper"
+        );
+        assert_eq!(descriptor_name(&format!("{p} `pkg._impl`/Thing#")), "Thing");
+        assert_eq!(
+            descriptor_name(&format!("{p} `pkg._impl`/Thing#run().")),
+            "run"
+        );
+        assert_eq!(descriptor_name(&format!("{p} `pkg._impl`/LIMIT.")), "LIMIT");
+        assert_eq!(
+            descriptor_name(&format!("{p} `pkg._impl`/__init__:")),
+            "__init__"
+        );
+        assert_eq!(descriptor_name("rust-analyzer cargo c 1.0 m/f(+1)."), "f");
+        assert_eq!(
+            descriptor_name("npm p 1.0 src/`a.ts`/`weird name`()."),
+            "weird name"
+        );
+    }
 }
