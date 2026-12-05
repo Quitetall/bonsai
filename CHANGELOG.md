@@ -17,6 +17,9 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ### Fixed
 
+- `bonsai index --generate` with a relative `--root` (the default `.`) passed scip-python and
+  scip-typescript a relative output path while running them inside the package directory, so
+  every package outside the repository root failed to index. Output paths are now absolute.
 - Dead code never reported anything in a scip-python index: scip-python leaves
   `display_name` empty, so no symbol matched its definition. Names now come from the symbol's
   last descriptor when the index gives none.
