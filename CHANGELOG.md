@@ -5,6 +5,10 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+### Removed
+
+- The pre-1.0 `legacy/` crate and the `bonsai-legacy` binary.
+
 ## [1.0.0] — 2026-12-04
 
 The first stable release. Rule ids, the `check --format json` schema and the exit codes
