@@ -5,7 +5,32 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
-## [Unreleased]
+### Added
+
+- `bonsai index --generate` also indexes Python projects (scip-python) and TypeScript packages
+  with a tsconfig/jsconfig (scip-typescript), writing `python-<dir>.scip` and
+  `typescript-<dir>.scip` next to the Rust indexes, so their dead code is measured instead of
+  `coverage-unmeasured`. The indexers come from `PATH`, else pinned releases through `npx`
+  (scip-python 0.6.8, scip-typescript 0.6.2). One that cannot run, or runs past 30 minutes, is
+  reported on one line and skipped; Bonsai never fakes coverage. `--lang rust,python,typescript`
+  selects languages; `--jobs` now bounds indexers across all of them.
+
+### Fixed
+
+- Rust dead code: rust-analyzer records no reference for many names used inside macro
+  arguments (`stream! { … }`, `view! { … }`) and attribute arguments
+  (`#[arg(value_parser = parse_duration)]`, `#[error("{}", f(..))]`), so those items were
+  reported dead. Every identifier inside a token tree now counts as a use by name. On BLUT this
+  takes dead code from 9 findings (7 false) to the 2 real ones.
+- Dead code never reported anything in a scip-python index: scip-python leaves
+  `display_name` empty, so no symbol matched its definition. Names now come from the symbol's
+  last descriptor when the index gives none.
+- Python and TypeScript references outside every enclosing range (module-level code, or an
+  indexer that records none) were dropped, which would mark a function called at import as
+  dead. They are kept (`SemanticIndex::loose_refs`): inside a function or method they count for
+  it; anywhere else (an assignment, a class body) they run at import and count as a use.
+- A public method of a class in a private Python module is a root again, as its class may be
+  reached any way at all.
 
 ### Added
 
@@ -24,6 +49,10 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 - Dead code for TypeScript: in an npm package that declares entry points, only the files
   those entry points reach through `export … from` are public API. Exports of other files must
   be reached. Packages with no declared entry point or a wildcard subpath keep every export.
+
+### Removed
+
+- The pre-1.0 `legacy/` crate and the `bonsai-legacy` binary.
 
 ## [1.0.0] — 2026-12-04
 

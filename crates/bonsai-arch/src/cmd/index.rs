@@ -1,6 +1,7 @@
 //! `bonsai index`: statistics of the repository's SCIP indexes.
 
 use super::dead::dead_symbols;
+use super::index_gen::Lang;
 use bonsai_arch_scip::{discover, load_under};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -15,11 +16,22 @@ pub struct Args {
     /// Path to one `.scip` file (default: every index under the root).
     #[arg(long)]
     scip: Option<PathBuf>,
-    /// Generate the indexes first: `rust-analyzer scip` for every Cargo workspace in the
-    /// repository, written to `.bonsai/indexes/rust-<dir>.scip`.
+    /// Generate the indexes first, into `.bonsai/indexes/`: `rust-analyzer scip` for every
+    /// Cargo workspace (`rust-<dir>.scip`), scip-python for every Python project
+    /// (`python-<dir>.scip`) and scip-typescript for every TypeScript package with a tsconfig
+    /// (`typescript-<dir>.scip`). scip-python and scip-typescript come from `PATH`, else a
+    /// pinned release through `npx`. A package whose indexer cannot run stays unmeasured.
     #[arg(long)]
     generate: bool,
-    /// Workspaces indexed at once by `--generate`.
+    /// Languages `--generate` indexes.
+    #[arg(
+        long,
+        value_delimiter = ',',
+        default_values_t = [Lang::Rust, Lang::Python, Lang::Typescript],
+        value_enum
+    )]
+    lang: Vec<Lang>,
+    /// Indexers run at once by `--generate`, across all languages.
     #[arg(long, default_value_t = 2)]
     jobs: usize,
 }
@@ -30,29 +42,38 @@ pub fn run(args: &Args) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let root = &args.root;
     if args.generate {
         let model = bonsai_arch_model::RepoModel::load(root)?;
-        let manifests: Vec<&str> = model
-            .files
-            .iter()
-            .map(String::as_str)
-            .filter(|f| *f == "Cargo.toml" || f.ends_with("/Cargo.toml"))
-            .collect();
-        let workspaces = super::index_gen::workspace_roots(root, &manifests);
-        if workspaces.is_empty() {
-            return Err("no Cargo workspace to index (cargo metadata found none)".into());
+        let workspaces = if args.lang.contains(&Lang::Rust) {
+            let manifests: Vec<&str> = model
+                .files
+                .iter()
+                .map(String::as_str)
+                .filter(|f| *f == "Cargo.toml" || f.ends_with("/Cargo.toml"))
+                .collect();
+            super::index_gen::workspace_roots(root, &manifests)
+        } else {
+            Vec::new()
+        };
+        let plan = super::index_gen::plan(root, &args.lang, &workspaces, &model);
+        if plan.is_empty() {
+            return Err(
+                "nothing to index: no Cargo workspace, Python project or TypeScript \
+                        package with a tsconfig for the selected --lang"
+                    .into(),
+            );
         }
         println!(
-            "bonsai index: generating {} workspace index(es), {} at a time",
-            workspaces.len(),
+            "bonsai index: generating {} index(es), {} at a time",
+            plan.len(),
             args.jobs.max(1)
         );
-        let written = super::index_gen::generate(root, &workspaces, args.jobs)?;
+        let written = super::index_gen::generate(root, &plan, &args.lang, args.jobs)?;
         if written.is_empty() {
-            return Err("rust-analyzer indexed no workspace".into());
+            return Err("no indexer produced an index".into());
         }
         println!(
             "bonsai index: wrote {} of {} index(es)",
             written.len(),
-            workspaces.len()
+            plan.len()
         );
     }
     let indexes = match &args.scip {

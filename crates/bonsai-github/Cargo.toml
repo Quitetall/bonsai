@@ -9,7 +9,7 @@ description = "Bonsai's GitHub compliance tool: checks, plans, and (with explici
 keywords = ["github", "compliance", "governance", "branch-protection"]
 categories = ["development-tools", "command-line-utilities"]
 
-# The only Bonsai crate besides the legacy binary that may use an HTTP client; the analysis
+# The only Bonsai crate that may use an HTTP client; the analysis
 # crates stay offline (see deny.toml).
 [[bin]]
 name = "bonsai-github"

@@ -1,6 +1,5 @@
 //! Regressions from the 2026-12-02 evaluation of Bonsai on BLUT (FINDINGS.md, numbered as
-//! there). Each test shows legacy getting the case wrong and this crate getting it right, so
-//! a test that stops failing on legacy is a sign the fixture no longer exercises the bug.
+//! there). Each test pins the correct behaviour.
 
 use bonsai_arch_lang::rust::RustProject;
 use bonsai_arch_lang::{walk, DocState, FileRole, ItemKind};
@@ -36,12 +35,6 @@ fn blut_06_cfg_test_import_hides_later_functions() {
         ("src/b.rs", &b),
     ]);
 
-    let ws = bonsai::Workspace::from_dir_ext(dir.path(), &["rs"]).unwrap();
-    assert!(
-        bonsai::clones::function_clones(&ws, 3).is_empty(),
-        "legacy now sees past the cfg(test) import: this fixture no longer shows #6"
-    );
-
     let p = project(dir.path());
     for file in ["src/a.rs", "src/b.rs"] {
         let f = p.files[file]
@@ -64,17 +57,6 @@ fn blut_08_module_resolution_by_stem() {
         ("src/framework/mod.rs", "pub fn run() {}\n"),
         ("benches/framework.rs", "fn main() {}\n"),
     ]);
-    let rs: Vec<String> = walk::files(dir.path(), &[])
-        .into_iter()
-        .filter(|f| f.ends_with(".rs"))
-        .collect();
-    let legacy = bonsai::place::module_dir_map(&rs);
-    assert_eq!(
-        legacy.get("framework").map(String::as_str),
-        Some("benches"),
-        "legacy now resolves framework correctly: this fixture no longer shows #8"
-    );
-
     let p = project(dir.path());
     assert_eq!(
         p.lib_module_file("engine", &["framework"]),
@@ -94,18 +76,6 @@ fn blut_10_path_attribute_wiring() {
         ),
         ("src/work_tests.rs", "#[test]\nfn works() {}\n"),
     ]);
-    let ws = bonsai::Workspace::from_dir_ext(dir.path(), &["rs"]).unwrap();
-    let unwired: Vec<_> = bonsai::forgotten::evaluate(&ws)
-        .into_iter()
-        .filter(|f| f.rule == "forgotten-unwired")
-        .map(|f| f.location.file)
-        .collect();
-    assert_eq!(
-        unwired,
-        ["src/work_tests.rs"],
-        "legacy no longer misreports the #[path] module: this fixture no longer shows #10"
-    );
-
     let p = project(dir.path());
     assert_eq!(p.files["src/work_tests.rs"].role, FileRole::Test);
 }
@@ -122,17 +92,6 @@ fn blut_11_inner_module_docs() {
             "#![forbid(unsafe_code)]\n//! Service-level agreements.\n\n/// A deadline.\npub struct Deadline;\n",
         ),
     ]);
-    let ws = bonsai::Workspace::from_dir_ext(dir.path(), &["rs"]).unwrap();
-    let undoc: Vec<_> = bonsai::forgotten::evaluate(&ws)
-        .into_iter()
-        .filter(|f| f.rule == "forgotten-undoc")
-        .map(|f| f.message)
-        .collect();
-    assert!(
-        undoc.iter().any(|m| m.contains("mod")),
-        "legacy now sees inner module docs: this fixture no longer shows #11 ({undoc:?})"
-    );
-
     let p = project(dir.path());
     let tree = p.crates.values().next().unwrap();
     let sla = tree.modules.iter().find(|m| m.path == ["sla"]).unwrap();
@@ -146,15 +105,5 @@ fn blut_13_dotfiles_are_walked() {
         (".github/workflows/ci.yml", "on: push\n"),
         ("src/lib.rs", ""),
     ]);
-    let legacy: Vec<String> = bonsai::walk::walk(dir.path(), &[])
-        .into_iter()
-        .filter(|e| !e.is_dir)
-        .map(|e| e.rel.to_string_lossy().replace('\\', "/"))
-        .collect();
-    assert!(
-        !legacy.iter().any(|f| f.starts_with(".github/")),
-        "legacy now walks dotfiles: this fixture no longer shows #13"
-    );
-
     assert!(walk::files(dir.path(), &[]).contains(&".github/workflows/ci.yml".to_string()));
 }

@@ -27,10 +27,10 @@ allow = [
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
-# The analysis crates stay offline. Only the legacy binary (until 1.1) and bonsai-github
-# may pull in an HTTP client.
+# The analysis crates stay offline. Only bonsai-github may pull in an HTTP
+# client.
 deny = [
-    { crate = "reqwest", wrappers = ["bonsai-legacy", "bonsai-github"] },
+    { crate = "reqwest", wrappers = ["bonsai-github"] },
     { crate = "hyper", wrappers = ["reqwest", "hyper-util", "hyper-rustls"] },
 ]
 

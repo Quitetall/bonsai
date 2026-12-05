@@ -2,7 +2,7 @@
 //! free-text `_note` keys, and a locked blueprint under `.bonsai/blueprints/` (lock schema v2).
 //! LamQuant runs `bonsai check` in CI and in its pre-commit hook.
 
-use bonsai_compat::{assert_openwarrant_report, target, Repo, Target};
+use bonsai_compat::{assert_openwarrant_report, Repo};
 
 /// The key set LamQuant's 4,250-line `bonsai.toml` uses, in its layout.
 const LAMQUANT_STYLE_TOML: &str = r#"[bonsai]
@@ -185,30 +185,24 @@ fn shape_change_against_the_lock_fails_check() {
     );
 }
 
-/// Legacy bug #16 (FINDINGS.md): witness commands inherit stdout, so their output lands in
+/// Regression #16 (FINDINGS.md): witness commands inherit stdout, so their output lands in
 /// front of the JSON report and a strict parser of stdout fails.
 #[test]
 fn witness_output_stays_out_of_the_json_report() {
     let repo = locked_repo();
     let run = json_check(&repo);
     run.expect_code(0);
-    let polluted = run.stdout.contains("witness-ran");
-    match target() {
-        Target::Legacy => assert!(polluted, "legacy bug #16 is fixed: update this test"),
-        Target::Next => {
-            assert!(!polluted, "witness output leaked into stdout");
-            assert_openwarrant_report(&run);
-        }
-    }
+    assert!(
+        !run.stdout.contains("witness-ran"),
+        "witness output leaked into stdout"
+    );
+    assert_openwarrant_report(&run);
 }
 
 /// `check --quiet` stays silent when a witness passes, and a failing witness's output reaches
-/// the finding instead of the terminal (1.0 only: legacy has no `--quiet`).
+/// the finding instead of the terminal.
 #[test]
 fn quiet_check_captures_witness_output() {
-    if target() == Target::Legacy {
-        return;
-    }
     let repo = locked_repo();
     let run = repo.bonsai(&["check", "--quiet", "--root", "."]);
     run.expect_code(0);
