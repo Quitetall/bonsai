@@ -57,6 +57,9 @@ How to set this up: [docs/AGENTS.md](docs/AGENTS.md).
 - Dead code is deliberately cautious: anything uncertain is treated as used. On BLUT with
   every workspace indexed it reports 3 items, all confirmed unused; the public API of
   published crates is never reported.
-- About 23% of files in macro-heavy C/C++ (llama.cpp) parse with errors; they are reported and
-  their items recovered where possible.
+- About 22% of files in macro-heavy C/C++ (llama.cpp) parse with errors (22.73% of 1188 files
+  before the conditional pass, 22.47% after it with the repository's own `compile_commands.json`).
+  Provably dead `#if` branches are blanked, but the errors are mostly unexpanded macros
+  (`"%" PRId64`, `GGML_API` export markers), not the branches of platform conditionals. They are
+  reported and their items recovered where possible.
 - `check --since HEAD` judges tracked files only; a new file counts once it is staged.

@@ -96,6 +96,8 @@ pub struct Flags {
     pub system: Vec<String>,
     /// `-D` definitions as written (`NAME` or `NAME=value`).
     pub defines: Vec<String>,
+    /// The platform the compiler and target flags imply, when they settle it.
+    pub platform: Option<super::platform::Platform>,
 }
 
 /// Turns absolute paths into repository-relative ones.
@@ -199,7 +201,10 @@ fn shell_split(command: &str) -> Vec<String> {
 
 /// The flags in a compiler argument list; directories are resolved by `resolve`.
 fn parse_flags(args: &[String], resolve: &dyn Fn(&str) -> Option<String>) -> Flags {
-    let mut flags = Flags::default();
+    let mut flags = Flags {
+        platform: super::platform::Platform::infer(args),
+        ..Flags::default()
+    };
     let mut i = 0;
     while i < args.len() {
         let arg = args[i].as_str();
