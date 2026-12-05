@@ -20,6 +20,14 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
   `compile_commands.json` entry, the platform implied by the compiler and `--target`
   (Linux, Apple, Windows). Line numbers do not move; unbalanced directives fall back to the raw
   text. On llama.cpp this lowers files with parse errors only from 22.73% to 22.47%.
+- `bonsai index --generate` retries two indexer failures in a narrower form. scip-python can
+  overflow its stack while analysing installed third-party packages (seen on numpy and scipy
+  users); the project is indexed again without its Python environment, so its own code is
+  measured and references into packages are not. A TypeScript project whose `tsconfig.json`
+  `extends` a generated config (SvelteKit's `$app/tsconfig` before `svelte-kit sync`) is indexed
+  again through a copy of its tsconfig without `extends`. A failing indexer's message now ends
+  with the last lines of its own output. On LamQuant this takes coverage from 12 of 18 indexes
+  to all 18, and 90 of 90 packages measured.
 
 ### Fixed
 
@@ -42,6 +50,12 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
   it; anywhere else (an assignment, a class body) they run at import and count as a use.
 - A public method of a class in a private Python module is a root again, as its class may be
   reached any way at all.
+- Dead code reported the members of `#[pymethods]` (and other attribute-registered) `impl`
+  blocks, which Python calls; the `serialize`/`deserialize` functions of a module named by
+  `#[serde(with = "…")]`; and Python names used only through an untyped receiver
+  (`dataset._fetch_window()`), `super()`, or an import scip-python cannot resolve (a module on a
+  modified `sys.path`). All now count as used. On LamQuant this takes dead code from 290
+  findings to 228; a 30-item sample of the rest was all unused code.
 
 ### Changed
 

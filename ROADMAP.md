@@ -54,9 +54,10 @@ How to set this up: [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Known limits of 1.0
 
-- Dead code is deliberately cautious: anything uncertain is treated as used. On BLUT with
-  every workspace indexed it reports 3 items, all confirmed unused; the public API of
-  published crates is never reported.
+- Dead code is deliberately cautious: anything uncertain is treated as used. With every
+  package indexed it reports 2 items on BLUT, both confirmed unused, and 228 on LamQuant, of
+  which a 30-item sample was all unused (many are generated weight constants and register
+  maps); the public API of published crates is never reported.
 - About 22% of files in macro-heavy C/C++ (llama.cpp) parse with errors (22.73% of 1188 files
   before the conditional pass, 22.47% after it with the repository's own `compile_commands.json`).
   Provably dead `#if` branches are blanked, but the errors are mostly unexpanded macros

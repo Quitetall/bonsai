@@ -25,6 +25,10 @@ pub struct ParsedFile {
     pub has_main_guard: bool,
     /// tree-sitter could not parse part of the file; facts from it are best-effort.
     pub has_errors: bool,
+    /// Names used after a dot (`x.name`) or imported by name (`from m import name`) anywhere in
+    /// the file: the uses scip-python may not resolve (an untyped receiver, `super()`, a module
+    /// found through `sys.path`).
+    pub used_names: std::collections::BTreeSet<String>,
 }
 
 /// Parses `text`. `file_in_test` marks every item as test code (a file in a test role).
@@ -56,7 +60,48 @@ pub fn parse(text: &str, file_in_test: bool) -> ParsedFile {
         all: out.all_names.clone(),
     };
     visit_block(&root, &ctx, &mut out);
+    out.used_names = used_names(&root, src);
     out
+}
+
+/// See [`ParsedFile::used_names`].
+fn used_names(root: &Node<'_>, src: &[u8]) -> std::collections::BTreeSet<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut add = |n: Node<'_>| {
+        if let Ok(t) = n.utf8_text(src) {
+            names.insert(t.to_string());
+        }
+    };
+    let mut stack = vec![*root];
+    while let Some(node) = stack.pop() {
+        match node.kind() {
+            "attribute" => {
+                if let Some(a) = node.child_by_field_name("attribute") {
+                    add(a);
+                }
+            }
+            "import_from_statement" => {
+                let mut cursor = node.walk();
+                for name in node.children_by_field_name("name", &mut cursor) {
+                    let name = name.child_by_field_name("name").unwrap_or(name);
+                    let mut inner = name.walk();
+                    for part in name
+                        .children(&mut inner)
+                        .filter(|c| c.kind() == "identifier")
+                    {
+                        add(part);
+                    }
+                    if name.kind() == "identifier" {
+                        add(name);
+                    }
+                }
+            }
+            _ => {}
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+    }
+    names
 }
 
 struct Ctx<'a> {
