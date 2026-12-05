@@ -57,7 +57,6 @@ How to set this up: [docs/AGENTS.md](docs/AGENTS.md).
 - Dead code is deliberately cautious: anything uncertain is treated as used. On BLUT with
   every workspace indexed it reports 3 items, all confirmed unused; the public API of
   published crates is never reported.
-- Python `__all__` and TypeScript export narrowing are not done.
 - About 23% of files in macro-heavy C/C++ (llama.cpp) parse with errors; they are reported and
   their items recovered where possible.
 - `check --since HEAD` judges tracked files only; a new file counts once it is staged.

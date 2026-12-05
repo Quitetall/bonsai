@@ -12,6 +12,9 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 - Dead code for Python: a module with a private segment in its dotted path (`pkg/_impl.py`,
   `pkg/_x/y.py`) is no longer public API. Its public names count as used only when another
   module imports them by name or with `*`; otherwise they must be reached like any other item.
+- Dead code for TypeScript: in an npm package that declares entry points, only the files
+  those entry points reach through `export … from` are public API. Exports of other files must
+  be reached. Packages with no declared entry point or a wildcard subpath keep every export.
 
 ## [1.0.0] — 2026-12-04
 
