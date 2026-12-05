@@ -14,8 +14,9 @@
 //! ([`ItemKind::Use`]). Variables and enumerators are not items. Function bodies are not
 //! entered. `extern "C" { … }` is transparent.
 //!
-//! Preprocessor conditionals are followed on every branch (so a declaration in both arms of
-//! an `#if`/`#else` appears twice) except that an `#if 0` body is skipped and an `#if 1`
+//! Before parsing, `conditionals::active_text` blanks branches proven inactive from the build's
+//! `-D` flags and platform. Preprocessor conditionals that remain are followed on every branch
+//! (so a declaration in both arms of an `#if`/`#else` appears twice) except that an `#if 0` body is skipped and an `#if 1`
 //! drops its `#else`. Items inside ERROR nodes are recovered best-effort; `has_errors` is
 //! set whenever tree-sitter reports one.
 //!

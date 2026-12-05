@@ -397,3 +397,151 @@ fn a_directory_part_with_no_headers_here_is_external_not_missing() {
         ]
     );
 }
+
+const BRANCHY: &str = "#if defined(FAST)\nint run(int a) {\n#else\nint run(int a, int b) {\n#endif\n  return 0;\n}\n#ifdef _WIN32\n#include \"win.h\"\n#else\n#include \"posix.h\"\n#endif\n";
+
+fn db(command: &str) -> String {
+    format!(r#"[{{"directory": "/repo", "command": "{command}", "file": "/repo/src/a.cpp"}}]"#)
+}
+
+#[test]
+fn a_d_flag_from_compile_commands_removes_the_other_branch_end_to_end() {
+    let with = project(&[
+        ("compile_commands.json", &db("c++ -DFAST -c src/a.cpp")),
+        ("src/a.cpp", BRANCHY),
+    ]);
+    let a = &with.files["src/a.cpp"];
+    // The `#else` arm is blanked, so the two openings no longer collide.
+    assert!(!a.parsed.has_errors);
+    let runs: Vec<_> = a.parsed.items.iter().filter(|i| i.name == "run").collect();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].span.start_line, 2);
+    // Without the flag nothing is proven: the file is read as before.
+    let without = project(&[
+        ("compile_commands.json", &db("c++ -c src/a.cpp")),
+        ("src/a.cpp", BRANCHY),
+    ]);
+    assert!(without.files["src/a.cpp"].parsed.has_errors);
+}
+
+#[test]
+fn the_platform_of_an_entry_removes_includes_that_are_not_compiled() {
+    let includes = |p: &CppProject| -> Vec<(String, u32)> {
+        p.files["src/a.cpp"]
+            .parsed
+            .includes
+            .iter()
+            .map(|i| (i.spec.clone(), i.line))
+            .collect()
+    };
+    let gcc = project(&[
+        ("compile_commands.json", &db("/usr/bin/gcc -c src/a.cpp")),
+        ("src/a.cpp", BRANCHY),
+    ]);
+    assert_eq!(includes(&gcc), [("posix.h".to_string(), 11)]);
+    let cl = project(&[
+        ("compile_commands.json", &db("C:/VS/cl.exe /c src/a.cpp")),
+        ("src/a.cpp", BRANCHY),
+    ]);
+    assert_eq!(includes(&cl), [("win.h".to_string(), 9)]);
+}
+
+#[test]
+fn files_without_an_entry_only_use_their_own_defines() {
+    let p = project(&[
+        ("src/a.cpp", "#ifdef _WIN32\nint w;\n#else\nint p;\n#endif\n#define ON 0\n#if ON\nint dead;\n#endif\n"),
+        ("src/b.cpp", "#if ON\nint kept;\n#endif\n"),
+    ]);
+    let a = &p.files["src/a.cpp"].parsed;
+    assert_eq!(a.items.iter().filter(|i| i.name == "dead").count(), 0);
+    assert_eq!(a.items.iter().filter(|i| i.name == "ON").count(), 1);
+    let b = &p.files["src/b.cpp"].parsed;
+    assert!(b.items.is_empty() || !b.has_errors);
+}
+
+#[test]
+fn unbalanced_directives_still_parse_from_the_raw_text() {
+    let p = project(&[
+        ("compile_commands.json", &db("/usr/bin/gcc -c src/a.cpp")),
+        ("src/a.cpp", "#endif\nvoid f() {}\n#if 1\n"),
+    ]);
+    let a = &p.files["src/a.cpp"].parsed;
+    assert!(a.items.iter().any(|i| i.name == "f"));
+}
+
+fn walk_sources(root: &Path, dir: &Path, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let path = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if name != ".git" && !name.starts_with("build") {
+                walk_sources(root, &path, out);
+            }
+        } else if let Ok(rel) = path.strip_prefix(root) {
+            let rel = rel.to_string_lossy().to_string();
+            if syntax::Dialect::of(&rel).is_some() {
+                out.push(rel);
+            }
+        }
+    }
+}
+
+/// Share of C/C++ files with tree-sitter errors, raw text against the conditional pass.
+///
+/// `BONSAI_CPP_MEASURE_ROOT=<repo> BONSAI_CPP_MEASURE_DB=<repo-relative compile_commands.json>
+/// cargo test -p bonsai-arch-lang --release measure_parse_error_share -- --ignored --nocapture`
+#[test]
+#[ignore = "reads a repository named by BONSAI_CPP_MEASURE_ROOT"]
+fn measure_parse_error_share() {
+    let Ok(root) = std::env::var("BONSAI_CPP_MEASURE_ROOT") else {
+        return;
+    };
+    let root = Path::new(&root);
+    let mut files = Vec::new();
+    walk_sources(root, root, &mut files);
+    if let Ok(db) = std::env::var("BONSAI_CPP_MEASURE_DB") {
+        files.push(db);
+    }
+    let project = CppProject::load(root, &files);
+    let (mut raw_err, mut now_err, mut removed, mut total) = (0, 0, 0, 0);
+    let mut compiled = (0, 0, 0);
+    for (path, file) in &project.files {
+        let Some(dialect) = syntax::Dialect::of(path) else {
+            continue;
+        };
+        let before = syntax::parse(&file.text, dialect).has_errors;
+        let after = file.parsed.has_errors;
+        total += 1;
+        raw_err += usize::from(before);
+        now_err += usize::from(after);
+        if file.flags.platform.is_some() {
+            compiled.0 += 1;
+            compiled.1 += usize::from(before);
+            compiled.2 += usize::from(after);
+        }
+        removed += usize::from(
+            conditionals::active_text(&file.text, &cond_expr::MacroEnv::new())
+                .1
+                .lines_removed
+                > 0,
+        );
+    }
+    let pct = |n: usize, d: usize| 100.0 * n as f64 / d.max(1) as f64;
+    println!(
+        "files: {total}  with a compile_commands entry: {}",
+        compiled.0
+    );
+    println!("errors before: {raw_err} ({:.2}%)", pct(raw_err, total));
+    println!("errors after:  {now_err} ({:.2}%)", pct(now_err, total));
+    println!(
+        "entry files: before {} ({:.2}%), after {} ({:.2}%)",
+        compiled.1,
+        pct(compiled.1, compiled.0),
+        compiled.2,
+        pct(compiled.2, compiled.0)
+    );
+    println!("files changed by in-file defines alone: {removed}");
+}

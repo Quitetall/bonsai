@@ -7,6 +7,15 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+### Added
+
+- C/C++: a conditional-directive pass blanks `#if` branches it can prove inactive before
+  parsing. Conditions are evaluated three-valued (a name that is not known is unknown, never
+  0) from the file's `-D` flags, its own `#define`/`#undef`, and, for files built by a
+  `compile_commands.json` entry, the platform implied by the compiler and `--target`
+  (Linux, Apple, Windows). Line numbers do not move; unbalanced directives fall back to the raw
+  text. On llama.cpp this lowers files with parse errors only from 22.73% to 22.47%.
+
 ### Changed
 
 - Dead code for Python: a module with a private segment in its dotted path (`pkg/_impl.py`,
