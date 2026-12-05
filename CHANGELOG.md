@@ -5,6 +5,16 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+### Added
+
+- `bonsai index --generate` also indexes Python projects (scip-python) and TypeScript packages
+  with a tsconfig/jsconfig (scip-typescript), writing `python-<dir>.scip` and
+  `typescript-<dir>.scip` next to the Rust indexes, so their dead code is measured instead of
+  `coverage-unmeasured`. The indexers come from `PATH`, else pinned releases through `npx`
+  (scip-python 0.6.8, scip-typescript 0.6.2). One that cannot run, or runs past 30 minutes, is
+  reported on one line and skipped; Bonsai never fakes coverage. `--lang rust,python,typescript`
+  selects languages; `--jobs` now bounds indexers across all of them.
+
 ## [Unreleased]
 
 ### Changed
