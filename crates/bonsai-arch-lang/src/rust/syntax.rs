@@ -13,6 +13,10 @@ pub struct ParsedFile {
     pub inner_doc: bool,
     /// tree-sitter could not parse part of the file; facts from it are best-effort.
     pub has_errors: bool,
+    /// Every identifier inside a macro invocation's or an attribute's token tree
+    /// (`stream! { … SSE_POLL … }`, `#[arg(value_parser = parse_duration)]`). rust-analyzer's
+    /// SCIP output records no reference for many of these, so they are uses by name.
+    pub token_idents: std::collections::BTreeSet<String>,
 }
 
 /// One `mod name;` or `mod name { … }`.
@@ -59,7 +63,25 @@ pub fn parse(text: &str, file_in_test: bool) -> ParsedFile {
         trait_name: None,
     };
     visit_list(&root, &ctx, &mut out);
+    out.token_idents = token_idents(&root, text.as_bytes());
     out
+}
+
+/// Identifiers in every token tree of the file (macro arguments and attribute arguments).
+fn token_idents(root: &Node<'_>, src: &[u8]) -> std::collections::BTreeSet<String> {
+    let mut names = std::collections::BTreeSet::new();
+    let mut stack = vec![(*root, false)];
+    while let Some((node, in_tree)) = stack.pop() {
+        let in_tree = in_tree || node.kind() == "token_tree";
+        if in_tree && node.kind() == "identifier" {
+            if let Ok(t) = node.utf8_text(src) {
+                names.insert(t.to_string());
+            }
+        }
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor).map(|c| (c, in_tree)));
+    }
+    names
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -513,5 +535,15 @@ mod tests {
         assert_eq!(b.doc, DocState::Inner);
         let c = decls.iter().find(|d| d.name == "c").unwrap();
         assert_eq!(c.inline_modules, ["b"]);
+    }
+
+    #[test]
+    fn identifiers_in_macro_and_attribute_token_trees_are_collected() {
+        let text = "#[derive(Parser)]\n#[command(about = CLI_ABOUT)]\nstruct Cli {\n    #[arg(value_parser = parse_duration)]\n    d: u8,\n}\nfn f() {\n    let s = stream! { sleep(SSE_POLL).await; };\n    let plain = not_in_a_tree();\n}\n";
+        let ids = parse(text, false).token_idents;
+        for name in ["CLI_ABOUT", "parse_duration", "SSE_POLL", "sleep"] {
+            assert!(ids.contains(name), "{name} missing from {ids:?}");
+        }
+        assert!(!ids.contains("not_in_a_tree"));
     }
 }
