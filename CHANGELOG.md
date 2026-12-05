@@ -5,6 +5,8 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-05
+
 ### Added
 
 - `bonsai index --generate` also indexes Python projects (scip-python) and TypeScript packages

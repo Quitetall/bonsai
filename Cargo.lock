@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "bonsai-arch-blueprint",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-blueprint"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "bonsai-arch-config",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-config"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-engine"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bonsai-arch-config",
  "bonsai-arch-core",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-facts"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "async-graphql",
  "blake3",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-lang"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "ignore",
  "serde_json",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-model"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "bonsai-arch-config",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-refactor"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "bonsai-arch-config",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-rules"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bonsai-arch-blueprint",
  "bonsai-arch-config",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-arch-scip"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "protobuf",
  "scip",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "bonsai-github"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bonsai-arch-config",

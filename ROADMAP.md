@@ -52,7 +52,7 @@ How to set this up: [docs/AGENTS.md](docs/AGENTS.md).
 - Network access in the analysis crates. GitHub support stays in `bonsai-github`.
 - Changing rule ids, the JSON report, or exit codes within a major version.
 
-## Known limits of 1.0
+## Known limits of 1.1
 
 - Dead code is deliberately cautious: anything uncertain is treated as used. With every
   package indexed it reports 2 items on BLUT, both confirmed unused, and 228 on LamQuant, of
