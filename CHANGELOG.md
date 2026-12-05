@@ -17,6 +17,11 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ### Fixed
 
+- Rust dead code: rust-analyzer records no reference for many names used inside macro
+  arguments (`stream! { … }`, `view! { … }`) and attribute arguments
+  (`#[arg(value_parser = parse_duration)]`, `#[error("{}", f(..))]`), so those items were
+  reported dead. Every identifier inside a token tree now counts as a use by name. On BLUT this
+  takes dead code from 9 findings (7 false) to the 2 real ones.
 - Dead code never reported anything in a scip-python index: scip-python leaves
   `display_name` empty, so no symbol matched its definition. Names now come from the symbol's
   last descriptor when the index gives none.
