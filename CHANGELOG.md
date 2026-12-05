@@ -28,6 +28,10 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
   again through a copy of its tsconfig without `extends`. A failing indexer's message now ends
   with the last lines of its own output. On LamQuant this takes coverage from 12 of 18 indexes
   to all 18, and 90 of 90 packages measured.
+- `bonsai index --generate` indexes a JavaScript package with no tsconfig or jsconfig, from its
+  `package.json` directory with an inferred config, and skips a package with no source file
+  (which scip-typescript fails on). On Katana this takes coverage from 10 of 11 packages to 11
+  of 11.
 
 ### Fixed
 

@@ -202,8 +202,8 @@ pub fn python_job(root: &Path, index_dir: &Path, rel: &str, name: &str, installe
 }
 
 /// The scip-typescript job for the config at repository-relative `config` (`tsconfig.json` or
-/// `jsconfig.json`), run in the config's directory. A directory with no `tsconfig.json` gets
-/// `--infer-tsconfig`.
+/// `jsconfig.json`, or the `package.json` of a package with neither), run in its directory. A
+/// directory with no `tsconfig.json` gets `--infer-tsconfig`.
 pub fn typescript_job(root: &Path, index_dir: &Path, config: &str, installed: bool) -> Job {
     let (rel, file) = config.rsplit_once('/').unwrap_or(("", config));
     let target = index_dir.join(index_name(Lang::Typescript, rel));
@@ -260,15 +260,26 @@ pub fn plan(
     if langs.contains(&Lang::Typescript) {
         let installed = on_path("scip-typescript");
         let mut seen = BTreeSet::new();
-        for config in model
-            .typescript()
+        let ts = model.typescript();
+        let with_files: BTreeSet<usize> = ts.files.values().filter_map(|f| f.package).collect();
+        // A package with no source file is skipped (scip-typescript fails on it). One with no
+        // tsconfig or jsconfig (plain JavaScript) is indexed from its `package.json`
+        // directory with an inferred config.
+        for config in ts
             .packages
             .iter()
-            .filter_map(|p| p.tsconfig.as_ref())
+            .enumerate()
+            .filter(|(i, _)| with_files.contains(i))
+            .map(|(_, p)| {
+                p.tsconfig.clone().unwrap_or_else(|| match p.root.as_str() {
+                    "" => "package.json".to_string(),
+                    root => format!("{root}/package.json"),
+                })
+            })
         {
             let parent = config.rsplit_once('/').map_or("", |(d, _)| d);
             if seen.insert(parent.to_string()) {
-                jobs.push(typescript_job(root, &dir, config, installed));
+                jobs.push(typescript_job(root, &dir, &config, installed));
             }
         }
     }
@@ -658,6 +669,35 @@ mod tests {
         );
         assert_eq!(js.dir, Path::new("/r"));
         assert!(js.target.ends_with("typescript-root.scip"));
+        let plain = typescript_job(Path::new("/r"), idx, "preview/package.json", true);
+        assert_eq!(plain.args[..2], ["index", "--infer-tsconfig"]);
+        assert_eq!(plain.dir, Path::new("/r/preview"));
+        assert!(plain.target.ends_with("typescript-preview.scip"));
+    }
+
+    /// Katana's `preview/`: a JavaScript package with no tsconfig or jsconfig.
+    #[test]
+    fn a_package_without_a_config_is_planned_with_an_inferred_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pkg = tmp.path().join("preview");
+        std::fs::create_dir_all(pkg.join("src")).unwrap();
+        std::fs::write(pkg.join("package.json"), r#"{"name": "preview"}"#).unwrap();
+        std::fs::write(pkg.join("src/a.js"), "export const a = 1;\n").unwrap();
+        let mut model = bonsai_arch_model::RepoModel::load(tmp.path()).unwrap();
+        let _ = model.typescript();
+        let jobs = plan(tmp.path(), &[Lang::Typescript], &[], &model);
+        assert_eq!(jobs.len(), 1, "{jobs:?}");
+        assert!(jobs[0].args.iter().any(|a| a == "--infer-tsconfig"));
+        assert!(jobs[0].dir.ends_with("preview"));
+
+        // A package with no source file at all is not an indexing job.
+        let empty = tmp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::write(empty.join("package.json"), r#"{"name": "empty"}"#).unwrap();
+        std::fs::write(empty.join("tsconfig.json"), "{}").unwrap();
+        let mut model = bonsai_arch_model::RepoModel::load(tmp.path()).unwrap();
+        let _ = model.typescript();
+        assert_eq!(plan(tmp.path(), &[Lang::Typescript], &[], &model).len(), 1);
     }
 
     #[test]
