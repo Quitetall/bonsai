@@ -228,6 +228,9 @@ pub fn plan(
     workspaces: &[String],
     model: &bonsai_arch_model::RepoModel,
 ) -> Vec<Job> {
+    // Indexers run inside each package directory, so a relative `--root` (the default `.`)
+    // would put the output path under the package instead of the repository.
+    let root = &std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
     let dir = root.join(INDEX_DIR);
     let mut jobs = Vec::new();
     if langs.contains(&Lang::Rust) {
@@ -359,7 +362,12 @@ fn generate_with(
         let ours = langs
             .iter()
             .any(|l| name.starts_with(&format!("{}-", l.prefix())));
-        if ours && name.ends_with(".scip") && !written.contains(&path) {
+        // Compare names: `written` holds the jobs' (absolute) targets, `path` is under `root`
+        // as given, which may be relative.
+        let fresh = written
+            .iter()
+            .any(|w| w.file_name() == Some(entry.file_name().as_os_str()));
+        if ours && name.ends_with(".scip") && !fresh {
             std::fs::remove_file(&path)?;
         }
     }
@@ -383,6 +391,26 @@ mod tests {
         );
         assert_eq!(index_name(Lang::Python, "py/x"), "python-py-x.scip");
         assert_eq!(index_name(Lang::Typescript, ""), "typescript-root.scip");
+    }
+
+    #[test]
+    fn a_relative_root_still_gives_absolute_output_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("pyproject.toml"),
+            "[project]\nname = \"p\"\n",
+        )
+        .unwrap();
+        std::fs::create_dir(tmp.path().join("p")).unwrap();
+        std::fs::write(tmp.path().join("p/__init__.py"), "").unwrap();
+        let model = bonsai_arch_model::RepoModel::load(tmp.path()).unwrap();
+        let _ = model.python();
+        let jobs = plan(Path::new("."), &[Lang::Python], &[], &model);
+        assert!(!jobs.is_empty());
+        for job in &jobs {
+            let out = job.args.last().unwrap();
+            assert!(Path::new(out).is_absolute(), "{out} is relative");
+        }
     }
 
     #[test]
@@ -477,6 +505,27 @@ mod tests {
         )
         .unwrap();
         assert!(out.is_empty());
+    }
+
+    /// The root as given and the jobs' targets can spell the same directory differently (a
+    /// relative `--root`, a symlink); a fresh index must not be taken for a stale one.
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_index_survives_cleanup_under_another_spelling_of_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let idx = real.join(INDEX_DIR);
+        let mut job = python_job(&real, &idx, "", "p", true);
+        let partial = partial_of(&job.target);
+        job.program = "sh".into();
+        job.args = vec!["-c".into(), format!("touch '{}'", partial.display())];
+        let out =
+            generate_with(&link, &[job], &[Lang::Python], 1, Duration::from_secs(30)).unwrap();
+        assert_eq!(out.len(), 1);
+        assert!(out[0].exists(), "{} was removed as stale", out[0].display());
     }
 
     #[cfg(unix)]
