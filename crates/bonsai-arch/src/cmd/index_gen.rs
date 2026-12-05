@@ -362,7 +362,12 @@ fn generate_with(
         let ours = langs
             .iter()
             .any(|l| name.starts_with(&format!("{}-", l.prefix())));
-        if ours && name.ends_with(".scip") && !written.contains(&path) {
+        // Compare names: `written` holds the jobs' (absolute) targets, `path` is under `root`
+        // as given, which may be relative.
+        let fresh = written
+            .iter()
+            .any(|w| w.file_name() == Some(entry.file_name().as_os_str()));
+        if ours && name.ends_with(".scip") && !fresh {
             std::fs::remove_file(&path)?;
         }
     }
@@ -500,6 +505,27 @@ mod tests {
         )
         .unwrap();
         assert!(out.is_empty());
+    }
+
+    /// The root as given and the jobs' targets can spell the same directory differently (a
+    /// relative `--root`, a symlink); a fresh index must not be taken for a stale one.
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_index_survives_cleanup_under_another_spelling_of_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let idx = real.join(INDEX_DIR);
+        let mut job = python_job(&real, &idx, "", "p", true);
+        let partial = partial_of(&job.target);
+        job.program = "sh".into();
+        job.args = vec!["-c".into(), format!("touch '{}'", partial.display())];
+        let out =
+            generate_with(&link, &[job], &[Lang::Python], 1, Duration::from_secs(30)).unwrap();
+        assert_eq!(out.len(), 1);
+        assert!(out[0].exists(), "{} was removed as stale", out[0].display());
     }
 
     #[cfg(unix)]

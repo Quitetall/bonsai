@@ -17,9 +17,16 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ### Fixed
 
+- Rust dead code: rust-analyzer records no reference for many names used inside macro
+  arguments (`stream! { … }`, `view! { … }`) and attribute arguments
+  (`#[arg(value_parser = parse_duration)]`, `#[error("{}", f(..))]`), so those items were
+  reported dead. Every identifier inside a token tree now counts as a use by name. On BLUT this
+  takes dead code from 9 findings (7 false) to the 2 real ones.
 - `bonsai index --generate` with a relative `--root` (the default `.`) passed scip-python and
   scip-typescript a relative output path while running them inside the package directory, so
-  every package outside the repository root failed to index. Output paths are now absolute.
+  every package outside the repository root failed to index; and the stale-index cleanup then
+  compared those absolute paths with its own relative ones and deleted the fresh index. Output
+  paths are now absolute and cleanup compares file names.
 - Dead code never reported anything in a scip-python index: scip-python leaves
   `display_name` empty, so no symbol matched its definition. Names now come from the symbol's
   last descriptor when the index gives none.

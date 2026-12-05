@@ -90,9 +90,17 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
         .map(|s| s.rsplit("::").next().unwrap_or(s))
         .collect();
     let inline_args = inline_format_args(model);
+    // Macro and attribute arguments: rust-analyzer often records no reference there.
+    let token_idents: BTreeSet<&str> = model
+        .rust()
+        .files
+        .values()
+        .flat_map(|f| f.parsed.token_idents.iter().map(String::as_str))
+        .collect();
     let string_refs: BTreeSet<&str> = string_refs
         .into_iter()
         .chain(inline_args.iter().map(String::as_str))
+        .chain(token_idents)
         .collect();
     let mut by_file: BTreeMap<&str, Vec<(&String, &Symbol)>> = BTreeMap::new();
     for (id, symbol) in &index.symbols {
