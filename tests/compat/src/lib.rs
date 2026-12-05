@@ -2,29 +2,11 @@
 //!
 //! The harness runs a built `bonsai` binary against small git repositories and checks the
 //! behaviour that other projects depend on. `BONSAI_BIN` selects the binary (default: the
-//! `bonsai` built beside this test executable). `BONSAI_COMPAT_TARGET` says which
-//! implementation it is (`legacy`, the default, or `next`), because a few checks pin a known
-//! legacy defect: on legacy they assert the defect exists, on next they assert the fix.
+//! `bonsai` built beside this test executable).
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-/// The implementation under test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
-    Legacy,
-    Next,
-}
-
-/// Reads `BONSAI_COMPAT_TARGET`: `next` (the default since the 1.0 switch) or `legacy`.
-pub fn target() -> Target {
-    match std::env::var("BONSAI_COMPAT_TARGET").as_deref() {
-        Ok("legacy") => Target::Legacy,
-        Err(_) | Ok("next") => Target::Next,
-        Ok(other) => panic!("BONSAI_COMPAT_TARGET must be `legacy` or `next`, not `{other}`"),
-    }
-}
 
 /// The binary under test: `BONSAI_BIN`, else `bonsai` in the workspace's target directory
 /// for the profile this test was built with.
@@ -41,16 +23,6 @@ pub fn next_bin() -> PathBuf {
         return PathBuf::from(path);
     }
     sibling_bin("bonsai")
-}
-
-/// The pre-1.0 implementation, for tests that compare it with the 1.0 CLI:
-/// `BONSAI_LEGACY_BIN`, else the workspace's `bonsai-legacy`. `BONSAI_BIN` does not redirect
-/// it.
-pub fn legacy_bin() -> PathBuf {
-    if let Some(path) = std::env::var_os("BONSAI_LEGACY_BIN") {
-        return PathBuf::from(path);
-    }
-    sibling_bin("bonsai-legacy")
 }
 
 /// The workspace binary `name` for the profile this test was built with.

@@ -15,4 +15,3 @@ scip = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-bonsai-legacy = { path = "../../legacy" }

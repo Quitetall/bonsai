@@ -1,38 +1,21 @@
 #![cfg(unix)]
-//! The commands ported to the 1.0 CLI (`init`, `tree`, `stat`, `docs`, `ffi`, `index`, `hook`,
-//! `diff`, `apply`) against the legacy binary: the same fixture repository, run through both,
-//! must print the same thing and exit the same way. The 1.0 CLI reports "Bonsai could not
-//! run" as exit 2 where legacy exited 1; those cases compare the failure, not the code.
+//! The `init`, `tree`, `stat`, `docs`, `ffi`, `index`, `hook`, `diff` and `apply` commands of
+//! the 1.0 CLI on small fixture repositories: exit codes, key output lines and the files they
+//! write. "Bonsai could not run" is exit 2.
 
-use bonsai_compat::{legacy_bin, next_bin, Repo, Run};
-
-/// Two copies of one repository: the legacy binary runs in the first, the 1.0 CLI in the
-/// second.
-fn pair(setup: impl Fn(&Repo)) -> (Repo, Repo) {
-    let (a, b) = (Repo::new(), Repo::new());
-    setup(&a);
-    setup(&b);
-    (a, b)
-}
-
-fn legacy(repo: &Repo, args: &[&str]) -> Run {
-    repo.run_bin(&legacy_bin(), args)
-}
+use bonsai_compat::{next_bin, Repo, Run};
 
 fn next(repo: &Repo, args: &[&str]) -> Run {
     repo.run_bin(&next_bin(), args)
 }
 
-/// Runs `args` through both binaries and asserts identical stdout and exit code.
-fn same(setup: impl Fn(&Repo), args: &[&str]) -> String {
-    let (a, b) = pair(setup);
-    let (old, new) = (legacy(&a, args), next(&b, args));
-    assert_eq!(
-        old.code, new.code,
-        "exit code of {args:?}\n{old:?}\n{new:?}"
-    );
-    assert_eq!(old.stdout, new.stdout, "stdout of {args:?}");
-    old.stdout
+/// Runs `args` in a repository prepared by `setup`, asserts exit 0, and returns stdout.
+fn ok(setup: impl Fn(&Repo), args: &[&str]) -> String {
+    let repo = Repo::new();
+    setup(&repo);
+    let run = next(&repo, args);
+    assert_eq!(run.code, Some(0), "{args:?}\n{run:?}");
+    run.stdout
 }
 
 fn layout(repo: &Repo) {
@@ -47,68 +30,68 @@ fn layout(repo: &Repo) {
 }
 
 #[test]
-fn tree_matches_on_a_derived_tree() {
+fn tree_prints_a_derived_tree() {
     for args in [
         vec!["tree"],
         vec!["tree", "--files"],
         vec!["tree", "--depth", "1"],
         vec!["tree", "--files", "--depth", "2"],
     ] {
-        let out = same(layout, &args);
-        assert!(out.contains("▸ src"), "{out}");
+        let out = ok(layout, &args);
+        assert!(out.contains("▸ src"), "{args:?}: {out}");
     }
+    let deep = ok(layout, &["tree", "--files"]);
+    assert!(deep.contains("main.rs"), "{deep}");
+    let shallow = ok(layout, &["tree", "--depth", "1"]);
+    assert!(!shallow.contains("guide"), "{shallow}");
 }
 
 #[test]
-fn stat_matches_on_a_derived_tree() {
-    let out = same(layout, &["stat"]);
+fn stat_prints_a_derived_tree() {
+    let out = ok(layout, &["stat"]);
     assert!(out.contains("cplx%"), "{out}");
-    same(layout, &["stat", "--top", "2"]);
-}
-
-/// `bonsai.toml` as legacy `init` writes it, minus the one skip entry 1.0 dropped.
-fn normalized(toml: &str) -> String {
-    toml.lines()
-        .filter(|l| l.trim() != "\"graphify-out\",")
-        .collect::<Vec<_>>()
-        .join("\n")
+    ok(layout, &["stat", "--top", "2"]);
 }
 
 #[test]
-fn init_writes_the_same_file() {
+fn init_writes_bonsai_toml() {
     for args in [
         vec!["init"],
         vec!["init", "--skip", "data", "--skip", "tools"],
     ] {
-        let (a, b) = pair(layout);
-        let (old, new) = (legacy(&a, &args), next(&b, &args));
-        assert_eq!((old.code, &old.stdout), (new.code, &new.stdout), "{args:?}");
-        let (old_text, new_text) = (
-            std::fs::read_to_string(a.path().join("bonsai.toml")).unwrap(),
-            std::fs::read_to_string(b.path().join("bonsai.toml")).unwrap(),
-        );
-        assert_eq!(normalized(&old_text), normalized(&new_text), "{args:?}");
-        assert!(new_text.contains("id = \"docs/guide\""), "{new_text}");
+        let repo = Repo::new();
+        layout(&repo);
+        let run = next(&repo, &args);
+        assert_eq!(run.code, Some(0), "{args:?}\n{run:?}");
+        let text = std::fs::read_to_string(repo.path().join("bonsai.toml")).unwrap();
+        assert!(text.contains("id = \"docs/guide\""), "{args:?}: {text}");
+        assert!(text.contains("root = \".\""), "{text}");
+        assert!(!text.contains("graphify-out"), "{text}");
+        if args.len() > 1 {
+            assert!(
+                text.contains("\"data\"") && text.contains("\"tools\""),
+                "{text}"
+            );
+        }
     }
 }
 
 #[test]
 fn init_refuses_to_overwrite_without_force() {
-    let (a, b) = pair(layout);
-    legacy(&a, &["init"]);
-    next(&b, &["init"]);
-    let before = std::fs::read(b.path().join("bonsai.toml")).unwrap();
-    let (old, new) = (legacy(&a, &["init"]), next(&b, &["init"]));
-    assert_eq!(old.code, Some(1));
-    assert_eq!(new.code, Some(2), "1.0: Bonsai could not run");
-    assert!(old
+    let repo = Repo::new();
+    layout(&repo);
+    next(&repo, &["init"]);
+    let before = std::fs::read(repo.path().join("bonsai.toml")).unwrap();
+    let again = next(&repo, &["init"]);
+    assert_eq!(again.code, Some(2), "Bonsai could not run");
+    assert!(again
         .stderr
         .contains("already exists (pass --force to overwrite)"));
-    assert!(new
-        .stderr
-        .contains("already exists (pass --force to overwrite)"));
-    assert_eq!(std::fs::read(b.path().join("bonsai.toml")).unwrap(), before);
-    assert_eq!(next(&b, &["init", "--force"]).code, Some(0));
+    assert_eq!(
+        std::fs::read(repo.path().join("bonsai.toml")).unwrap(),
+        before
+    );
+    assert_eq!(next(&repo, &["init", "--force"]).code, Some(0));
 }
 
 #[test]
@@ -123,7 +106,7 @@ fn init_max_depth_leaves_out_deep_directories() {
 }
 
 #[test]
-fn tree_and_stat_match_on_a_configured_tree() {
+fn tree_and_stat_on_a_configured_tree() {
     let setup = |repo: &Repo| {
         layout(repo);
         repo.write(
@@ -131,19 +114,22 @@ fn tree_and_stat_match_on_a_configured_tree() {
             "[bonsai]\nroot = \".\"\n\n[[node]]\nid = \"src\"\nkind = \"composite\"\nparent = \".\"\n[node.facets]\nlanguage = \"rust\"\n\n[[node]]\nid = \"docs\"\nplane = \"docs\"\nparent = \".\"\n",
         );
     };
-    same(setup, &["tree", "--files"]);
-    same(setup, &["stat"]);
+    let tree = ok(setup, &["tree", "--files"]);
+    assert!(tree.contains("▸ src"), "{tree}");
+    assert!(tree.contains("▸ docs"), "{tree}");
+    assert!(ok(setup, &["stat"]).contains("cplx%"));
 }
 
 #[test]
-fn tree_and_stat_match_after_init() {
+fn tree_and_stat_after_init() {
     let setup = |repo: &Repo| {
         layout(repo);
-        let init = legacy(repo, &["init"]);
+        let init = next(repo, &["init"]);
         assert_eq!(init.code, Some(0));
     };
-    same(setup, &["tree", "--files"]);
-    same(setup, &["stat"]);
+    let tree = ok(setup, &["tree", "--files"]);
+    assert!(tree.contains("▸ guide"), "{tree}");
+    assert!(ok(setup, &["stat"]).contains("cplx%"));
 }
 
 #[test]
@@ -151,28 +137,24 @@ fn docs_runs_the_configured_command() {
     let setup = |repo: &Repo| {
         repo.write("bonsai.toml", "[docs]\ncompose = \"echo composed\"\n");
     };
-    let out = same(setup, &["docs"]);
+    let out = ok(setup, &["docs"]);
     assert_eq!(out, "bonsai docs: echo composed\ncomposed\n");
 }
 
 #[test]
 fn docs_without_a_compose_command_is_an_error() {
     let repo = Repo::new();
-    let (old, new) = (legacy(&repo, &["docs"]), next(&repo, &["docs"]));
-    assert_eq!((old.code, new.code), (Some(1), Some(2)));
-    for run in [&old, &new] {
-        assert!(run
-            .stderr
-            .contains("no [docs] compose command in bonsai.toml"));
-    }
+    let run = next(&repo, &["docs"]);
+    assert_eq!(run.code, Some(2));
+    assert!(run
+        .stderr
+        .contains("no [docs] compose command in bonsai.toml"));
     repo.write("bonsai.toml", "[docs]\ncompose = \"false\"\n");
-    let (old, new) = (legacy(&repo, &["docs"]), next(&repo, &["docs"]));
-    assert_eq!((old.code, new.code), (Some(1), Some(2)));
-    assert_eq!(old.stdout, new.stdout);
+    assert_eq!(next(&repo, &["docs"]).code, Some(2));
 }
 
 #[test]
-fn ffi_prints_the_same_edges() {
+fn ffi_prints_the_stitched_edges() {
     let setup = |repo: &Repo| {
         repo.write(
             "rust/lib.rs",
@@ -184,7 +166,7 @@ fn ffi_prints_the_same_edges() {
         )
         .write("py/eval.py", "from pkg.lamquant_lml import Codec as C\nimport numpy as np\n");
     };
-    let out = same(setup, &["ffi"]);
+    let out = ok(setup, &["ffi"]);
     assert!(
         out.contains("4 PyO3 exports (1 module(s)), 5 Python imports, 3 stitched edge(s)"),
         "{out}"
@@ -197,12 +179,12 @@ fn ffi_prints_the_same_edges() {
 
 #[test]
 fn ffi_without_a_boundary_says_so() {
-    let out = same(layout, &["ffi"]);
+    let out = ok(layout, &["ffi"]);
     assert!(out.contains("(no FFI boundary found"), "{out}");
 }
 
 #[test]
-fn index_prints_the_same_statistics() {
+fn index_prints_statistics() {
     let setup = |repo: &Repo| {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/layered");
         for rel in [
@@ -216,63 +198,58 @@ fn index_prints_the_same_statistics() {
             repo.write(rel, std::fs::read(src.join(rel)).unwrap());
         }
     };
-    let out = same(setup, &["index"]);
+    let out = ok(setup, &["index"]);
     assert!(out.contains("symbols across"), "{out}");
     assert!(out.contains("top fan-in symbols:"), "{out}");
-    same(setup, &["index", "--scip", "index.scip"]);
+    ok(setup, &["index", "--scip", "index.scip"]);
 }
 
 #[test]
 fn index_without_an_index_is_an_error() {
     let repo = Repo::new();
-    let (old, new) = (legacy(&repo, &["index"]), next(&repo, &["index"]));
-    assert_eq!((old.code, new.code), (Some(1), Some(2)));
-    assert!(new.stderr.contains("no *.scip index under"));
+    let run = next(&repo, &["index"]);
+    assert_eq!(run.code, Some(2));
+    assert!(run.stderr.contains("no *.scip index under"));
 }
 
 fn hook_path(repo: &Repo) -> std::path::PathBuf {
     repo.path().join(".git/hooks/pre-commit")
 }
 
+/// The hook the pre-1.0 binary installed: today's block without `--quiet`.
+const OLD_BLOCK: &str = "\n# bonsai-managed pre-commit hook\n# Blocks a commit that regresses structure, leanness, or a level contract.\n# --staged scopes file-level findings to the addition; repo-wide gates still apply.\nif command -v bonsai >/dev/null 2>&1; then\n    bonsai check --staged --root \"$(git rev-parse --show-toplevel)\" || exit 1\nfi\n";
+
 #[test]
-fn hook_installs_into_an_empty_hooks_dir_like_legacy() {
-    let (a, b) = pair(|_| {});
-    let (old, new) = (legacy(&a, &["hook"]), next(&b, &["hook", "install"]));
-    assert_eq!(old.code, Some(0));
-    assert_eq!(new.code, Some(0));
-    let text = std::fs::read_to_string(hook_path(&b)).unwrap();
-    // 1.0 adds `--quiet` so a clean commit prints nothing; otherwise the hook is legacy's.
-    let legacy_text = std::fs::read_to_string(hook_path(&a)).unwrap();
-    assert_eq!(
-        text,
-        legacy_text.replace("check --staged --root", "check --staged --quiet --root")
-    );
-    assert_ne!(text, legacy_text);
+fn hook_installs_into_an_empty_hooks_dir() {
+    let repo = Repo::new();
+    let run = next(&repo, &["hook", "install"]);
+    assert_eq!(run.code, Some(0));
+    let text = std::fs::read_to_string(hook_path(&repo)).unwrap();
     assert!(text.starts_with("#!/bin/sh\n"));
+    assert!(text.contains("# bonsai-managed pre-commit hook"));
     assert!(
         text.contains("bonsai check --staged --quiet --root \"$(git rev-parse --show-toplevel)\"")
     );
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
-        std::fs::metadata(hook_path(&b))
+        std::fs::metadata(hook_path(&repo))
             .unwrap()
             .permissions()
             .mode()
             & 0o777,
         0o755
     );
-    // idempotent
-    let again = next(&b, &["hook", "install"]);
+    // the default action is install, and it is idempotent
+    let again = next(&repo, &["hook"]);
     assert!(again.stdout.contains("already installed"));
-    assert_eq!(std::fs::read_to_string(hook_path(&b)).unwrap(), text);
+    assert_eq!(std::fs::read_to_string(hook_path(&repo)).unwrap(), text);
 }
 
 #[test]
-fn a_hook_legacy_installed_is_recognised_and_removed() {
+fn a_hook_the_pre_1_0_binary_installed_is_recognised_and_removed() {
     let original = "#!/bin/sh\necho mine\n";
     let repo = Repo::new();
-    repo.write(".git/hooks/pre-commit", original);
-    legacy(&repo, &["hook", "install"]);
+    repo.write(".git/hooks/pre-commit", format!("{original}{OLD_BLOCK}"));
     let status = next(&repo, &["hook", "status"]);
     assert!(
         status.stdout.starts_with("bonsai hook: INSTALLED at"),
@@ -289,37 +266,33 @@ fn hook_composes_into_an_existing_hook_and_uninstall_restores_it() {
         "#!/bin/sh\necho no trailing newline",
         "#!/usr/bin/env bash\nset -e\n\nrun-tests\n",
     ] {
-        let (a, b) = pair(|repo| {
-            repo.write(".git/hooks/pre-commit", original);
-        });
-        legacy(&a, &["hook", "install"]);
-        let new = next(&b, &["hook", "install"]);
+        let repo = Repo::new();
+        repo.write(".git/hooks/pre-commit", original);
+        let new = next(&repo, &["hook", "install"]);
         assert!(
             new.stdout.contains("appended the gate to your existing"),
             "{new:?}"
         );
-        let composed = std::fs::read_to_string(hook_path(&b)).unwrap();
-        assert_eq!(
-            composed,
-            std::fs::read_to_string(hook_path(&a))
-                .unwrap()
-                .replace("check --staged --root", "check --staged --quiet --root")
-        );
-        assert!(composed.starts_with(original.trim_end_matches('\n')));
-        let status = next(&b, &["hook", "status"]);
+        let composed = std::fs::read_to_string(hook_path(&repo)).unwrap();
+        // the existing hook, a newline if it lacked one, then the managed block
+        let mut want = original.to_string();
+        if !want.ends_with('\n') {
+            want.push('\n');
+        }
+        want.push_str(&OLD_BLOCK.replace("check --staged --root", "check --staged --quiet --root"));
+        assert_eq!(composed, want);
+        let status = next(&repo, &["hook", "status"]);
         assert!(
             status.stdout.starts_with("bonsai hook: INSTALLED at"),
             "{status:?}"
         );
 
-        let removed = next(&b, &["hook", "uninstall"]);
+        let removed = next(&repo, &["hook", "uninstall"]);
         assert!(
             removed.stdout.contains("removed the bonsai block from"),
             "{removed:?}"
         );
-        legacy(&a, &["hook", "uninstall"]);
-        let restored = std::fs::read(hook_path(&b)).unwrap();
-        assert_eq!(restored, std::fs::read(hook_path(&a)).unwrap());
+        let restored = std::fs::read(hook_path(&repo)).unwrap();
         // byte for byte, up to the one newline the composer guarantees
         let mut want = original.to_string();
         if !want.ends_with('\n') {
@@ -344,29 +317,31 @@ fn hook_uninstall_removes_a_hook_that_was_entirely_ours() {
 }
 
 #[test]
-fn hook_status_matches_in_every_state() {
+fn hook_status_in_every_state() {
     for state in [None, Some("#!/bin/sh\necho mine\n"), Some("ours")] {
-        let setup = |repo: &Repo| match state {
+        let repo = Repo::new();
+        match state {
             Some("ours") => {
-                legacy(repo, &["hook", "install"]);
+                next(&repo, &["hook", "install"]);
             }
             Some(text) => {
                 repo.write(".git/hooks/pre-commit", text);
             }
             None => {}
+        }
+        let run = next(&repo, &["hook", "status"]);
+        assert_eq!(run.code, Some(0), "{state:?}");
+        let out = run
+            .stdout
+            .replace(&repo.path().display().to_string(), "<repo>");
+        let want = match state {
+            None => "bonsai hook: not installed — run `bonsai hook install`\n",
+            Some("ours") => "bonsai hook: INSTALLED at ./.git/hooks/pre-commit\n",
+            Some(_) => {
+                "bonsai hook: a NON-bonsai pre-commit hook is present at ./.git/hooks/pre-commit\n"
+            }
         };
-        let (a, b) = pair(setup);
-        let (old, new) = (
-            legacy(&a, &["hook", "status"]),
-            next(&b, &["hook", "status"]),
-        );
-        assert_eq!(old.code, new.code);
-        // the repositories differ only in their temporary path
-        let strip = |run: &Run, repo: &Repo| {
-            run.stdout
-                .replace(&repo.path().display().to_string(), "<repo>")
-        };
-        assert_eq!(strip(&old, &a), strip(&new, &b), "{state:?}");
+        assert_eq!(out, want, "{state:?}");
     }
 }
 

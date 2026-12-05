@@ -5,7 +5,7 @@
 //! one JSON report, validates every finding, and requires exit 1 exactly when an error finding
 //! exists. Its architecture rules are the ids listed in `OPENWARRANT_RULES`.
 
-use bonsai_compat::{assert_openwarrant_report, bonsai_version, target, Repo, Target};
+use bonsai_compat::{assert_openwarrant_report, bonsai_version, Repo};
 
 /// `ARCHITECTURE_RULES` in `openwarrant-cli/src/bonsai.rs`.
 const OPENWARRANT_RULES: &[&str] = &[
@@ -117,7 +117,7 @@ fn removing_a_sealed_trait_is_a_contract_seal_error() {
     assert!(run.rules().contains(&"contract-seal".to_string()));
 }
 
-/// Legacy bug #17 (FINDINGS.md): under `--since`, the seal finding is located on the
+/// Regression #17 (FINDINGS.md): under `--since`, the seal finding is located on the
 /// contract's directory, which is never a changed file, so the diff scope drops it.
 #[test]
 fn seal_breach_survives_since_scoping() {
@@ -130,11 +130,10 @@ fn seal_breach_survives_since_scoping() {
     repo.commit("rename the seal");
     let run = check(&repo, Some(&base));
     assert_openwarrant_report(&run);
-    let reported = run.rules().contains(&"contract-seal".to_string());
-    match target() {
-        Target::Legacy => assert!(!reported, "legacy bug #17 is fixed: update this test"),
-        Target::Next => assert!(reported, "contract-seal must survive --since"),
-    }
+    assert!(
+        run.rules().contains(&"contract-seal".to_string()),
+        "contract-seal must survive --since"
+    );
 }
 
 #[test]
@@ -212,31 +211,21 @@ fn file_used_from_one_other_directory_is_a_conformance_placement_error() {
     );
 }
 
-/// Known legacy gap: a forbidden cycle is reported as `structure-cycle`, an id OpenWarrant
-/// does not read, so its `conformance-cycle` rule can never fire.
+/// A forbidden cycle is reported as `conformance-cycle`, the id OpenWarrant reads; it must
+/// not be reported as `structure-cycle`, which OpenWarrant ignores.
 #[test]
 fn forbidden_cycle_is_reported_as_conformance_cycle() {
     let run = check(&layered_repo(), None);
     assert_openwarrant_report(&run);
     let rules = run.rules();
-    match target() {
-        Target::Legacy => {
-            assert!(rules.contains(&"structure-cycle".to_string()), "{rules:?}");
-            assert!(
-                !rules.contains(&"conformance-cycle".to_string()),
-                "gap closed: update"
-            );
-        }
-        Target::Next => assert!(
-            rules.contains(&"conformance-cycle".to_string()),
-            "{rules:?}"
-        ),
-    }
+    assert!(
+        rules.contains(&"conformance-cycle".to_string()),
+        "{rules:?}"
+    );
 }
 
 /// Every OpenWarrant id that this harness plants must come back with exactly that id. The
-/// two ids legacy never emits are covered by their own tests above (`conformance-cycle`) and
-/// by the 1.0 rule registry (`blueprint-contract`, pinned in M4).
+/// remaining id is covered by the 1.0 rule registry (`blueprint-contract`, pinned in M4).
 #[test]
 fn planted_ids_cover_the_openwarrant_rule_list() {
     let planted = [
