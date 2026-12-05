@@ -12,7 +12,10 @@
 //! - `extern` items, `#[no_mangle]`, and items with an attribute that registers them
 //!   (`#[tokio::main]`, `#[pyfunction]`, …);
 //! - items named by a string in an attribute (`#[serde(default = "f")]`);
-//! - for Python and TypeScript, every public or exported name, and decorated definitions.
+//! - for Python and TypeScript, every public or exported name, and decorated definitions. A
+//!   Python module whose dotted path has a private segment (`pkg/_impl.py`, `pkg/_x/y.py`)
+//!   is not public API: its public names are roots only when some module imports them by
+//!   name (`from ._impl import Api`) or with `*`; otherwise they must be reached.
 //!
 //! Fields and variants are not candidates: they live and die with their type. SCIP symbols
 //! that no syntax item explains are treated as roots, so an unknown construct hides a finding
@@ -58,6 +61,9 @@ struct FileView<'a> {
     /// The file's package is `publish = false`: nothing outside the repository uses its API.
     internal: bool,
     python_or_ts: bool,
+    /// A Python module with a private segment in its dotted path, and the names other
+    /// modules import from it by name (`*` when one imports everything).
+    py_private: Option<BTreeSet<String>>,
     items: Vec<Item>,
     /// Spans (start line, end line) of the file's trait `impl` blocks and trait declarations.
     trait_impls: Vec<(u32, u32)>,
@@ -238,7 +244,11 @@ fn is_root(
         return true;
     }
     if view.python_or_ts {
-        return item.visibility == Visibility::Public
+        let public = item.visibility == Visibility::Public
+            && view.py_private.as_ref().is_none_or(|imported| {
+                imported.contains("*") || imported.contains(item.name.as_str())
+            });
+        return public
             || !item.attrs.is_empty()
             || (item.name.starts_with("__") && item.name.ends_with("__"));
     }
@@ -396,6 +406,7 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
             exports: f.package.and_then(|i| exports.get(&i).cloned()),
             internal: f.package.is_some_and(|i| rust.packages[i].unpublished),
             python_or_ts: false,
+            py_private: None,
             trait_impls: items
                 .iter()
                 .filter(|i| {
@@ -407,32 +418,65 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
             items,
         });
     }
-    let others = model
-        .python()
-        .files
-        .values()
-        .map(|f| (&f.path, f.role, f.items().collect::<Vec<_>>()))
-        .chain(
-            model
-                .typescript()
-                .files
-                .values()
-                .map(|f| (&f.path, f.role, f.items().collect::<Vec<_>>())),
-        );
-    for (path, role, items) in others {
+    let python = model.python();
+    let mut imported: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for edge in &python.imports.edges {
+        let name = match &edge.name {
+            Some(name) => name.clone(),
+            None if star_import_at(python, &edge.from, edge.line) => "*".to_string(),
+            None => continue,
+        };
+        let target = edge.origin.as_deref().unwrap_or(&edge.to);
+        imported.entry(target).or_default().insert(name.clone());
+        imported.entry(&edge.to).or_default().insert(name);
+    }
+    for f in python.files.values() {
+        let private = f
+            .module
+            .parts
+            .iter()
+            .any(|p| p.starts_with('_') && !(p.starts_with("__") && p.ends_with("__")));
         out.push(FileView {
-            path: path.clone(),
-            role,
+            path: f.path.clone(),
+            role: f.role,
             tree: None,
             bases: Vec::new(),
             exports: None,
             internal: false,
             python_or_ts: true,
-            items,
+            py_private: private.then(|| imported.get(f.path.as_str()).cloned().unwrap_or_default()),
+            items: f.items().collect(),
+            trait_impls: Vec::new(),
+        });
+    }
+    for f in model.typescript().files.values() {
+        out.push(FileView {
+            path: f.path.clone(),
+            role: f.role,
+            tree: None,
+            bases: Vec::new(),
+            exports: None,
+            internal: false,
+            python_or_ts: true,
+            py_private: None,
+            items: f.items().collect(),
             trait_impls: Vec::new(),
         });
     }
     out
+}
+
+/// `file` has a `from … import *` statement on `line`.
+fn star_import_at(python: &bonsai_arch_lang::python::PythonProject, file: &str, line: u32) -> bool {
+    python.files.get(file).is_some_and(|f| {
+        f.parsed.imports.iter().any(|i| {
+            i.line == line
+                && matches!(
+                    i.kind,
+                    bonsai_arch_lang::python::imports::ImportKind::From { star: true, .. }
+                )
+        })
+    })
 }
 
 #[cfg(test)]
@@ -448,7 +492,8 @@ mod tests {
             std::fs::write(p, text).unwrap();
         }
         let mut m = RepoModel::load(dir.path()).unwrap();
-        let _ = m.rust();
+        // The views load lazily from disk, and the directory goes when this returns.
+        let _ = (m.rust(), m.python(), m.typescript());
         let mut index = bonsai_arch_scip::SemanticIndex::default();
         for (id, name, file, line) in symbols {
             index.documents.insert(file.to_string());
@@ -583,6 +628,46 @@ mod tests {
         let names: Vec<_> = dead.iter().map(|d| d.name.as_str()).collect();
         // `Hidden` lives in a private module and nothing re-exports it.
         assert_eq!(names, ["helper", "Hidden", "lost"]);
+    }
+
+    fn python_dead(init: &str) -> Vec<String> {
+        let m = model(
+            &[
+                ("pyproject.toml", "[project]\nname = \"pkg\"\n"),
+                ("pkg/__init__.py", init),
+                (
+                    "pkg/_impl.py",
+                    "def api():\n    pass\n\ndef stray():\n    pass\n",
+                ),
+                ("pkg/open.py", "def free():\n    pass\n"),
+                ("pkg/_x/deep.py", "def buried():\n    pass\n"),
+            ],
+            &[
+                ("p#api", "api", "pkg/_impl.py", 1),
+                ("p#stray", "stray", "pkg/_impl.py", 4),
+                ("p#free", "free", "pkg/open.py", 1),
+                ("p#buried", "buried", "pkg/_x/deep.py", 1),
+                ("p#init", "__init__", "pkg/__init__.py", 1),
+            ],
+        );
+        let coverage = crate::coverage::coverage(&m);
+        dead_code(&m, &coverage)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect()
+    }
+
+    #[test]
+    fn public_names_of_a_private_python_module_must_be_reached() {
+        // `api` is re-exported by name; `free` is in a public module; `stray` and
+        // `buried` are public names only a private module can see.
+        assert_eq!(python_dead("from ._impl import api\n"), ["stray", "buried"]);
+    }
+
+    #[test]
+    fn a_star_import_keeps_every_public_name_of_a_private_python_module() {
+        assert_eq!(python_dead("from ._impl import *\n"), ["buried"]);
     }
 
     #[test]

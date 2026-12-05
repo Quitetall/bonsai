@@ -5,6 +5,14 @@ All notable changes to Bonsai. Format loosely follows [Keep a Changelog]; versio
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Changed
+
+- Dead code for Python: a module with a private segment in its dotted path (`pkg/_impl.py`,
+  `pkg/_x/y.py`) is no longer public API. Its public names count as used only when another
+  module imports them by name or with `*`; otherwise they must be reached like any other item.
+
 ## [1.0.0] — 2026-12-04
 
 The first stable release. Rule ids, the `check --format json` schema and the exit codes
