@@ -6,8 +6,15 @@
 //! `.bonsai/indexes/rust-<dir>.scip`; the loader rebases its paths onto the repository root.
 //! Python projects go through scip-python (`python-<dir>.scip`) and TypeScript projects through
 //! scip-typescript (`typescript-<dir>.scip`). An indexer that is missing, offline, times out or
-//! fails is reported on stderr and skipped: the package stays `coverage-unmeasured`, never
-//! faked.
+//! fails is reported on stderr, with the last lines of its own error output, and skipped: the
+//! package stays `coverage-unmeasured`, never faked.
+//!
+//! Two failures have a narrower retry. scip-python can crash (a stack overflow in its type
+//! checker) while analysing installed third-party packages, so a failed Python project is
+//! indexed again with no Python environment: its own code is still measured, references into
+//! packages are not. A TypeScript project whose `tsconfig.json` `extends` a config that a
+//! framework generates (SvelteKit's, before `svelte-kit sync`) has no compiler options, so it
+//! is indexed again through a copy of its tsconfig without the `extends`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -98,6 +105,8 @@ pub struct Job {
     pub args: Vec<String>,
     /// The final index file; the indexer writes `<target>.partial` and it is renamed on success.
     pub target: PathBuf,
+    /// Extra environment variables for the process.
+    pub env: Vec<(String, String)>,
 }
 
 /// The slug of the repository-relative directory `rel`.
@@ -156,6 +165,7 @@ pub fn rust_job(root: &Path, index_dir: &Path, rel: &str) -> Job {
             partial_of(&target).to_string_lossy().into_owned(),
         ],
         target,
+        env: Vec::new(),
     }
 }
 
@@ -187,6 +197,7 @@ pub fn python_job(root: &Path, index_dir: &Path, rel: &str, name: &str, installe
         program,
         args,
         target,
+        env: Vec::new(),
     }
 }
 
@@ -217,6 +228,7 @@ pub fn typescript_job(root: &Path, index_dir: &Path, config: &str, installed: bo
         program,
         args,
         target,
+        env: Vec::new(),
     }
 }
 
@@ -265,12 +277,55 @@ pub fn plan(
 
 /// Runs `job` to completion or until `timeout`, killing its whole process tree on a timeout.
 fn run_job(job: &Job, timeout: Duration) -> Result<(), String> {
+    let log = job.target.with_extension("scip.log");
+    let result = run_logged(job, timeout, &log);
+    let tail = error_tail(&log);
+    let _ = std::fs::remove_file(&log);
+    result.map_err(|e| {
+        if tail.is_empty() {
+            e
+        } else {
+            format!("{e}: {tail}")
+        }
+    })
+}
+
+/// The last few lines of an indexer's error output, without stack frames, on one line.
+fn error_tail(log: &Path) -> String {
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    let mut lines: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l.starts_with("at ")
+                && !l.starts_with("npm notice")
+                && *l != "}"
+                && *l != "{"
+        })
+        .map(|l| l.chars().take(200).collect())
+        .collect();
+    let keep = lines.len().saturating_sub(3);
+    lines.drain(..keep);
+    lines.join(" | ")
+}
+
+fn run_logged(job: &Job, timeout: Duration, log: &Path) -> Result<(), String> {
+    // Both streams: scip-typescript reports its errors on stdout.
+    let (stdout, stderr) = match std::fs::File::create(log) {
+        Ok(f) => match f.try_clone() {
+            Ok(g) => (Stdio::from(f), Stdio::from(g)),
+            Err(_) => (Stdio::null(), Stdio::from(f)),
+        },
+        Err(_) => (Stdio::null(), Stdio::null()),
+    };
     let mut cmd = Command::new(&job.program);
     cmd.args(&job.args)
+        .envs(job.env.iter().map(|(k, v)| (k, v)))
         .current_dir(&job.dir)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(stdout)
+        .stderr(stderr);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -305,6 +360,115 @@ fn run_job(job: &Job, timeout: Duration) -> Result<(), String> {
     }
 }
 
+/// The narrower retry for a failed `job`, with the files it needs written under `scratch`, and
+/// how it differs; `None` when there is none.
+fn fallback(job: &Job, scratch: &Path) -> Option<(Job, &'static str)> {
+    let stem = job.target.file_stem()?.to_string_lossy().into_owned();
+    let dir = scratch.join(stem);
+    match job.lang {
+        Lang::Python => {
+            python_without_environment(job, &dir).map(|j| (j, "without installed packages"))
+        }
+        Lang::Typescript => {
+            typescript_without_extends(job, &dir).map(|j| (j, "without its tsconfig `extends`"))
+        }
+        Lang::Rust => None,
+    }
+}
+
+/// `job` with an empty package list and a `python` that cannot run, so scip-python analyses
+/// only the project's own files.
+#[cfg(unix)]
+fn python_without_environment(job: &Job, dir: &Path) -> Option<Job> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir).ok()?;
+    for bin in ["python", "python3"] {
+        let shim = dir.join(bin);
+        std::fs::write(&shim, "#!/bin/sh\nexit 1\n").ok()?;
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).ok()?;
+    }
+    let environment = dir.join("environment.json");
+    std::fs::write(&environment, "[]").ok()?;
+    let mut retry = job.clone();
+    let at = retry.args.iter().position(|a| a == "--output")?;
+    retry.args.splice(
+        at..at,
+        [
+            "--environment".to_string(),
+            environment.to_string_lossy().into_owned(),
+        ],
+    );
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&path)),
+    )
+    .ok()?;
+    retry
+        .env
+        .push(("PATH".into(), path.to_string_lossy().into_owned()));
+    Some(retry)
+}
+
+#[cfg(not(unix))]
+fn python_without_environment(_: &Job, _: &Path) -> Option<Job> {
+    None
+}
+
+/// `job` run against a copy of its `tsconfig.json` without `extends`, its paths made absolute.
+/// `None` when the tsconfig has no `extends` or is not plain JSON.
+fn typescript_without_extends(job: &Job, dir: &Path) -> Option<Job> {
+    let text = std::fs::read_to_string(job.dir.join("tsconfig.json")).ok()?;
+    let mut config: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&text).ok()?;
+    config.remove("extends")?;
+    let absolute = |v: &serde_json::Value| -> serde_json::Value {
+        match v.as_str() {
+            Some(p) => job.dir.join(p).to_string_lossy().into_owned().into(),
+            None => v.clone(),
+        }
+    };
+    for key in ["include", "exclude", "files"] {
+        if let Some(serde_json::Value::Array(items)) = config.get(key) {
+            let items = items.iter().map(absolute).collect();
+            config.insert(key.into(), serde_json::Value::Array(items));
+        }
+    }
+    if !config.contains_key("include") && !config.contains_key("files") {
+        config.insert("include".into(), vec![absolute(&".".into())].into());
+    }
+    let options = config
+        .entry("compilerOptions")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()?;
+    for key in ["baseUrl", "rootDir"] {
+        if let Some(v) = options.get(key).map(absolute) {
+            options.insert(key.into(), v);
+        }
+    }
+    options.insert("allowJs".into(), true.into());
+    options.insert("noEmit".into(), true.into());
+    std::fs::create_dir_all(dir).ok()?;
+    let file = dir.join("tsconfig.json");
+    std::fs::write(&file, serde_json::to_string(&config).ok()?).ok()?;
+    let mut retry = job.clone();
+    retry.args.push(file.to_string_lossy().into_owned());
+    Some(retry)
+}
+
+/// Runs `job` and moves its index into place.
+fn attempt(job: &Job, timeout: Duration) -> Result<(), String> {
+    let partial = partial_of(&job.target);
+    eprintln!("bonsai index: {} {}", job.program, job.args.join(" "));
+    match run_job(job, timeout) {
+        Ok(()) => std::fs::rename(&partial, &job.target)
+            .map_err(|_| format!("{} wrote no index", job.program)),
+        Err(reason) => {
+            let _ = std::fs::remove_file(&partial);
+            Err(reason)
+        }
+    }
+}
+
 /// Runs `jobs`, `jobs_at_once` at a time, replacing the previous index files of the languages
 /// involved. Returns the indexes written; a job whose indexer cannot run is reported on stderr
 /// (one line naming the package and the reason) and left out.
@@ -326,6 +490,8 @@ fn generate_with(
 ) -> std::io::Result<Vec<PathBuf>> {
     let dir = root.join(INDEX_DIR);
     std::fs::create_dir_all(&dir)?;
+    // Absolute: retries run inside each package directory and are given paths under it.
+    let scratch = std::path::absolute(root.join(".bonsai/tmp/index"))?;
     let next = AtomicUsize::new(0);
     let written = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -333,27 +499,31 @@ fn generate_with(
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(job) = jobs.get(i) else { break };
-                let partial = partial_of(&job.target);
                 let label = format!("{} {}", job.lang.prefix(), job.shown);
-                eprintln!("bonsai index: {} {}", job.program, job.args.join(" "));
-                match run_job(job, timeout) {
-                    Ok(()) if std::fs::rename(&partial, &job.target).is_ok() => {
-                        written
-                            .lock()
-                            .expect("no worker panics")
-                            .push(job.target.clone());
+                let mut result = attempt(job, timeout);
+                if let Err(reason) = &result {
+                    eprintln!("bonsai index: {label}: {reason}");
+                    if let Some((retry, how)) = fallback(job, &scratch) {
+                        eprintln!("bonsai index: {label}: retrying {how}");
+                        result = attempt(&retry, timeout);
+                        if let Err(reason) = &result {
+                            eprintln!("bonsai index: {label}: {reason}");
+                        }
                     }
-                    Ok(()) => {
-                        eprintln!("bonsai index: {label}: {} wrote no index", job.program);
-                    }
-                    Err(reason) => {
-                        let _ = std::fs::remove_file(&partial);
-                        eprintln!("bonsai index: {label}: {reason}");
-                    }
+                }
+                if result.is_ok() {
+                    written
+                        .lock()
+                        .expect("no worker panics")
+                        .push(job.target.clone());
                 }
             });
         }
     });
+    let _ = std::fs::remove_dir_all(&scratch);
+    if let Some(parent) = scratch.parent() {
+        let _ = std::fs::remove_dir(parent); // only when empty
+    }
     let mut written = written.into_inner().expect("no worker panics");
     written.sort();
     for entry in std::fs::read_dir(&dir)?.flatten() {
@@ -526,6 +696,103 @@ mod tests {
             generate_with(&link, &[job], &[Lang::Python], 1, Duration::from_secs(30)).unwrap();
         assert_eq!(out.len(), 1);
         assert!(out[0].exists(), "{} was removed as stale", out[0].display());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_indexer_reports_its_last_error_lines() {
+        let tmp = tempfile::tempdir().unwrap();
+        let idx = tmp.path().join(INDEX_DIR);
+        std::fs::create_dir_all(&idx).unwrap();
+        let mut job = python_job(tmp.path(), &idx, "", "p", true);
+        job.program = "sh".into();
+        job.args = vec![
+            "-c".into(),
+            "echo 'RangeError: Maximum call stack size exceeded' >&2; echo '    at f (x.ts:1)' >&2; exit 1".into(),
+        ];
+        let err = run_job(&job, Duration::from_secs(30)).unwrap_err();
+        assert!(
+            err.ends_with(": RangeError: Maximum call stack size exceeded"),
+            "{err}"
+        );
+    }
+
+    /// scip-python crashing on installed packages: the retry has no environment and no python.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_python_project_is_retried_without_installed_packages() {
+        let tmp = tempfile::tempdir().unwrap();
+        let idx = tmp.path().join(INDEX_DIR);
+        let mut job = python_job(tmp.path(), &idx, "", "p", true);
+        let partial = partial_of(&job.target);
+        job.program = "sh".into();
+        job.args = vec![
+            "-c".into(),
+            r#"[ "$1" = --environment ] && [ "$(cat "$2")" = "[]" ] && ! python3 -c 1 2>/dev/null && touch "$4""#.into(),
+            "sh".into(),
+            "--output".into(),
+            partial.to_string_lossy().into_owned(),
+        ];
+        let out = generate_with(
+            tmp.path(),
+            &[job],
+            &[Lang::Python],
+            1,
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1);
+        assert!(
+            !tmp.path().join(".bonsai/tmp").exists(),
+            "scratch left behind"
+        );
+    }
+
+    /// A tsconfig extending a generated config (`$app/tsconfig` before `svelte-kit sync`).
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_typescript_project_is_retried_without_its_extends() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("tsconfig.json"),
+            r#"{"extends": "$app/tsconfig", "compilerOptions": {"strict": true}, "include": ["src"]}"#,
+        )
+        .unwrap();
+        let idx = tmp.path().join(INDEX_DIR);
+        let mut job = typescript_job(tmp.path(), &idx, "tsconfig.json", true);
+        let partial = partial_of(&job.target);
+        job.program = "sh".into();
+        let src = tmp.path().join("src");
+        job.args = vec![
+            "-c".into(),
+            format!(
+                r#"[ -f "$3" ] && ! grep -q extends "$3" && grep -q '"{}"' "$3" && grep -q '"strict":true' "$3" && touch "$2""#,
+                src.display()
+            ),
+            "sh".into(),
+            "--output".into(),
+            partial.to_string_lossy().into_owned(),
+        ];
+        let out = generate_with(
+            tmp.path(),
+            &[job],
+            &[Lang::Typescript],
+            1,
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn a_tsconfig_without_extends_has_no_retry() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("tsconfig.json"), r#"{"include": ["src"]}"#).unwrap();
+        let idx = tmp.path().join(INDEX_DIR);
+        let job = typescript_job(tmp.path(), &idx, "tsconfig.json", true);
+        assert!(fallback(&job, &tmp.path().join("scratch")).is_none());
+        let rust = rust_job(tmp.path(), &idx, "");
+        assert!(fallback(&rust, &tmp.path().join("scratch")).is_none());
     }
 
     #[cfg(unix)]

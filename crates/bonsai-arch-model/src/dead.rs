@@ -70,7 +70,9 @@ struct FileView<'a> {
     /// import is a reference SCIP already records, so its set is empty.
     off_surface: Option<BTreeSet<String>>,
     items: Vec<Item>,
-    /// Spans (start line, end line) of the file's trait `impl` blocks and trait declarations.
+    /// Spans (start line, end line) of the file's trait `impl` blocks, trait declarations and
+    /// `impl` blocks registered by an attribute (`#[pymethods]`, `#[wasm_bindgen]`): their
+    /// members are called from outside the code.
     trait_impls: Vec<(u32, u32)>,
 }
 
@@ -101,6 +103,14 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
         .into_iter()
         .chain(inline_args.iter().map(String::as_str))
         .chain(token_idents)
+        .collect();
+    // Python attribute and import names, which scip-python leaves unresolved when the receiver
+    // has no known type; they count only for Python items.
+    let py_uses: BTreeSet<&str> = model
+        .python()
+        .files
+        .values()
+        .flat_map(|f| f.parsed.used_names.iter().map(String::as_str))
         .collect();
     let mut by_file: BTreeMap<&str, Vec<(&String, &Symbol)>> = BTreeMap::new();
     for (id, symbol) in &index.symbols {
@@ -139,7 +149,14 @@ pub fn dead_code(model: &RepoModel, coverage: &Coverage) -> Option<Vec<DeadItem>
             let Some(&(id, symbol)) = found else { continue };
             taken.insert(id);
             ranges.push((item.span.start_line, item.span.end_line, id, item.kind));
-            if is_root(view, item, symbol, &string_refs, internal_api_judged) {
+            if is_root(
+                view,
+                item,
+                symbol,
+                &string_refs,
+                &py_uses,
+                internal_api_judged,
+            ) {
                 roots.insert(id);
             } else if is_candidate(item) {
                 candidates.push((
@@ -267,6 +284,7 @@ fn is_root(
     item: &Item,
     symbol: &Symbol,
     string_refs: &BTreeSet<&str>,
+    py_uses: &BTreeSet<&str>,
     internal_api_judged: bool,
 ) -> bool {
     let in_trait_impl = view
@@ -281,7 +299,11 @@ fn is_root(
         || item.trait_name.is_some()
         || matches!(item.kind, ItemKind::Trait | ItemKind::TraitMethod)
         || string_refs.contains(item.name.as_str())
+        || serde_with_function(view, item, string_refs)
     {
+        return true;
+    }
+    if view.path.ends_with(".py") && py_uses.contains(item.name.as_str()) {
         return true;
     }
     if view.python_or_ts {
@@ -308,6 +330,22 @@ fn is_root(
     item.visibility == Visibility::Public
         && public_api(view, item)
         && !(view.internal && internal_api_judged)
+}
+
+/// `serialize` or `deserialize` in a module named by `#[serde(with = "…")]`.
+fn serde_with_function(view: &FileView<'_>, item: &Item, string_refs: &BTreeSet<&str>) -> bool {
+    if item.kind != ItemKind::Function || !matches!(item.name.as_str(), "serialize" | "deserialize")
+    {
+        return false;
+    }
+    match item.inline_modules.last() {
+        Some(m) => string_refs.contains(m.as_str()),
+        None => view
+            .bases
+            .iter()
+            .filter_map(|b| b.last())
+            .any(|m| string_refs.contains(m.as_str())),
+    }
 }
 
 /// Attributes that change nothing about whether the item is used.
@@ -455,7 +493,8 @@ fn views(model: &RepoModel) -> Vec<FileView<'_>> {
                 .iter()
                 .filter(|i| {
                     i.kind == ItemKind::Trait
-                        || (i.kind == ItemKind::Impl && i.trait_name.is_some())
+                        || (i.kind == ItemKind::Impl
+                            && (i.trait_name.is_some() || i.attrs.iter().any(|a| registers(a))))
                 })
                 .map(|i| (i.span.start_line, i.span.end_line))
                 .collect(),
@@ -757,6 +796,82 @@ mod tests {
         // `api` is re-exported by name; `free` is in a public module; `stray` and
         // `buried` are public names only a private module can see.
         assert_eq!(python_dead("from ._impl import api\n"), ["stray", "buried"]);
+    }
+
+    fn names(m: &RepoModel) -> Vec<String> {
+        let coverage = crate::coverage::coverage(m);
+        dead_code(m, &coverage)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect()
+    }
+
+    /// PyO3 calls `#[pymethods]` members from Python; no Rust code references them.
+    #[test]
+    fn members_of_an_attribute_registered_impl_are_roots() {
+        let m = model(
+            &[
+                ("Cargo.toml", "[package]\nname = \"p\"\n"),
+                (
+                    "src/main.rs",
+                    "fn main() {}\nstruct S;\n#[pymethods]\nimpl S {\n    fn exposed(&self) {}\n}\nfn stray() {}\n",
+                ),
+            ],
+            &[
+                ("e#main", "main", "src/main.rs", 1),
+                ("e#exposed", "exposed", "src/main.rs", 5),
+                ("e#stray", "stray", "src/main.rs", 7),
+            ],
+        );
+        assert_eq!(names(&m), ["stray"]);
+    }
+
+    #[test]
+    fn serde_with_modules_keep_their_serialize_and_deserialize() {
+        let m = model(
+            &[
+                ("Cargo.toml", "[package]\nname = \"p\"\n"),
+                (
+                    "src/main.rs",
+                    "fn main() {}\n#[derive(serde::Deserialize)]\nstruct C {\n    #[serde(with = \"hex\")]\n    id: u32,\n}\nmod hex {\n    pub fn serialize() {}\n    pub fn deserialize() {}\n    pub fn other() {}\n}\n",
+                ),
+            ],
+            &[
+                ("e#main", "main", "src/main.rs", 1),
+                ("e#ser", "serialize", "src/main.rs", 8),
+                ("e#de", "deserialize", "src/main.rs", 9),
+                ("e#other", "other", "src/main.rs", 10),
+            ],
+        );
+        assert_eq!(names(&m), ["other"]);
+    }
+
+    /// `x._hook()` on an untyped `x`, and an import through `sys.path`: scip-python resolves
+    /// neither, so the names count as used.
+    #[test]
+    fn python_attribute_and_import_names_count_as_uses() {
+        let m = model(
+            &[
+                ("pyproject.toml", "[project]\nname = \"pkg\"\n"),
+                ("pkg/__init__.py", ""),
+                (
+                    "pkg/_impl.py",
+                    "class A:\n    def _hook(self):\n        pass\n\n    def _unused(self):\n        pass\n\ndef helper():\n    pass\n",
+                ),
+                (
+                    "pkg/run.py",
+                    "from elsewhere import helper\n\ndef run(x):\n    x._hook()\n",
+                ),
+            ],
+            &[
+                ("p#hook", "_hook", "pkg/_impl.py", 2),
+                ("p#unused", "_unused", "pkg/_impl.py", 5),
+                ("p#helper", "helper", "pkg/_impl.py", 8),
+                ("p#run", "run", "pkg/run.py", 3),
+            ],
+        );
+        assert_eq!(names(&m), ["_unused"]);
     }
 
     #[test]
