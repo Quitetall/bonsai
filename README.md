@@ -304,7 +304,7 @@ facets = { layer = "codec", language = "rust" }
 ## Status
 
 Where Bonsai is going: [ROADMAP.md](ROADMAP.md). Using it with coding agents:
-[docs/AGENTS.md](docs/AGENTS.md).
+[docs/AGENTS.md](docs/AGENTS.md). Keeping it working: [MAINTAINING.md](MAINTAINING.md).
 
 The blueprint kernel, witness runner, shape locks/diffs, four-language scaffolding, automatic hook
 integration, typed SQLite snapshots, BQL traversal, GraphQL projection, structural engine,
