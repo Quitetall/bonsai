@@ -267,7 +267,7 @@ pub fn compile_commands(
             }
             join(&join(base, directory)?, path)
         };
-        let Some(file) = entry.get("file").and_then(Value::as_str).and_then(&locate) else {
+        let Some(file) = entry.get("file").and_then(Value::as_str).and_then(locate) else {
             continue;
         };
         let args: Vec<String> = match (entry.get("arguments"), entry.get("command")) {

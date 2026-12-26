@@ -153,7 +153,7 @@ pub(crate) fn plan(model: &RepoModel, op: &MoveOp) -> Result<Plan, Precondition>
     check_dest_role(file.role, &pkg.root, &op.to)?;
     let cfg = config.as_ref().and_then(|c| ts.configs.get(c));
     let under = |dir: &str| dir.is_empty() || op.to.starts_with(&format!("{dir}/"));
-    let in_out_dir = cfg.and_then(|c| c.out_dir.as_deref()).is_some_and(&under);
+    let in_out_dir = cfg.and_then(|c| c.out_dir.as_deref()).is_some_and(under);
     let outside_root = cfg
         .and_then(|c| c.root_dir.as_deref())
         .is_some_and(|d| !under(d));
