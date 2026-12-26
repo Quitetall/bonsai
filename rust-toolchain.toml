@@ -1,4 +1,6 @@
+# Track stable: one compiler across the owner's projects so they share the compile cache
+# (owner decision 2026-12-26). `rust-version` in Cargo.toml remains the MSRV.
 [toolchain]
-channel = "1.97.1"
+channel = "stable"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
