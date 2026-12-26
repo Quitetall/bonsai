@@ -27,22 +27,23 @@ pub fn next_bin() -> PathBuf {
 
 /// The workspace binary `name` for the profile this test was built with.
 fn sibling_bin(name: &str) -> PathBuf {
-    // The test executable lives in <dir>/<profile>/deps/. With a cargo `build-dir`, <dir> is
-    // not the target directory, so take only the profile name from it.
+    // The test executable's directory depends on the cargo version and `build-dir`: older
+    // cargo uses <dir>/<profile>/deps/, newer cargo uses <dir>/<profile>/build/<pkg>/<hash>/.
+    // With a `build-dir`, <dir> is not the target directory, so take only directory names from
+    // the executable's ancestors and look for the binary under the target directory by those.
     let exe = std::env::current_exe().expect("test executable path");
-    let profile_dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .expect("test executable sits in <dir>/<profile>/deps");
-    let profile = profile_dir.file_name().expect("profile directory name");
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let target_dir = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"));
-    let candidates = [
-        target_dir.join(profile).join(&name),
-        profile_dir.join(&name),
-    ];
+    let candidates: Vec<PathBuf> = exe
+        .ancestors()
+        .skip(1)
+        .flat_map(|dir| {
+            let named = dir.file_name().map(|d| target_dir.join(d).join(&name));
+            named.into_iter().chain([dir.join(&name)])
+        })
+        .collect();
     candidates
         .iter()
         .find(|bin| bin.is_file())
